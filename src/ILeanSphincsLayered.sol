@@ -13,6 +13,14 @@ pragma solidity ^0.8.20;
 ///         Gas: ~82 K for a valid signature (80,395–83,482 for any admissible one); rejections exit early
 ///         (~38 K for an all-zero signature), so estimate gas with a real signature, not a dummy.
 ///         Lifetime: at most 2^30 signatures per key. The verifier cannot count them: the signer must.
+///
+///         Replay: `verify` binds the signature to `message` and nothing else. The calling contract must
+///         make `message` a hash that commits to everything a signature authorises: at least the chain id,
+///         the contract's own address, a nonce or other one-time value, and the action. Otherwise a
+///         signature valid in one place verifies in another (another chain, account or call).
+///
+///         Inline use: LeanSphincsLayeredLib runs the same verification in the caller's contract, on a
+///         signature in its calldata, for about 1.8 K gas less per verify (4.3 K if this verifier is cold).
 interface ILeanSphincsLayered {
     function verify(bytes32 pkSeed, bytes32 pkRoot, bytes32 message, bytes calldata sig)
         external
