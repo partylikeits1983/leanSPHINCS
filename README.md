@@ -1,6 +1,12 @@
-# leanSPHINCS verifier for Ethereum
+# leanSPHINCS verifier for Ethereum (gas-optimized)
 
 > **WARNING: research prototype, not audited, not for real funds.**
+
+A gas-optimized version of the leanSPHINCS verifier from
+[nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-), the original repository, whose history this one
+keeps. It is cut down to the single layered verifier, with the WOTS chains and the tree climb unrolled (~82 K → ~73 K
+gas per verify). It has the same scheme and the same verdicts on every signature, and it is checked against the
+original's vectors, the executable spec and the halmos kernel proofs.
 
 One contract: a stateless post-quantum signature verifier for **leanSPHINCS as
 [EthLib](https://github.com/ethereum/EthLib/pull/152) specifies it in Lean** (Keccak-256, hypertree 10+8+8, FORS
@@ -32,7 +38,7 @@ signature budget at full security:
 | one tree h=26, FORS 24×10 | 1.15·10⁹ at 127 bits, only with a full 16 MiB key (22 M / 210 K pruned) | Lean | 5,684 B | ~53 K |
 | one tree h=26, FORS 20×9 / 13×12 | ~1.1·10⁸ (estimates) | none | 4,660 / 4,164 B | ~44 / ~39 K |
 
-Everything removed, including the ERC-4337 and EIP-8141 accounts, is in git history before `leansphincs-layered-only`.
+Everything removed, including the ERC-4337 and EIP-8141 accounts, is in the git history and in [the original repository](https://github.com/nconsigny/SPHINCS-).
 
 ## Gas
 
