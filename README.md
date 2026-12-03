@@ -18,8 +18,8 @@ interface ILeanSphincsLayered {
 | security | **127-bit SUF-CMA up to 1.18·10⁹ signatures per key** (2^30.1), proved in the sphincs.art Lean model |
 | public key | 32 B, `root ‖ P`, passed as `pkSeed = P ‖ 0¹⁶`, `pkRoot = root ‖ 0¹⁶` |
 | signature | 7,740 B |
-| verify gas | **~82 K** (82,012–82,266 measured; 80,395–83,482 for any valid signature) |
-| bytecode | 3,229 B, no metadata hash |
+| verify gas | **~73 K** (72,732–73,016 measured; 71,220–74,307 for any valid signature) |
+| bytecode | 21,375 B (chains unrolled), no metadata hash |
 
 ## Why this verifier
 
@@ -28,7 +28,7 @@ signature budget at full security:
 
 | leanSPHINCS set | Signatures per key at ~128 bits | Proof | Sig | Verify |
 |---|---|---|---|---|
-| **layered 10+8+8, FORS 24×10 (this one)** | **1.18·10⁹ at 127 bits, any (stateless) signer** | Lean | 7,740 B | ~82 K |
+| **layered 10+8+8, FORS 24×10 (this one)** | **1.18·10⁹ at 127 bits, any (stateless) signer** | Lean | 7,740 B | ~73 K |
 | one tree h=26, FORS 24×10 | 1.15·10⁹ at 127 bits, only with a full 16 MiB key (22 M / 210 K pruned) | Lean | 5,684 B | ~53 K |
 | one tree h=26, FORS 20×9 / 13×12 | ~1.1·10⁸ (estimates) | none | 4,660 / 4,164 B | ~44 / ~39 K |
 
@@ -38,18 +38,21 @@ Everything removed, including the ERC-4337 and EIP-8141 accounts, is in git hist
 
 | What | Gas |
 |---|---|
-| `verify`, verifier call frame | 82,012 – 82,266 (6 KATs + a fresh signature) |
-| `verify`, any valid signature (fitted bound; the tests gate at 83,700) | 80,395 – 83,482 |
-| `verify` seen from a calling contract (CALL + ABI encoding) | 83,781 – 84,035 |
+| `verify`, verifier call frame | 72,732 – 73,016 (6 KATs + a fresh signature) |
+| `verify`, any valid signature (fitted bound; the tests gate at 74,500) | 71,220 – 74,307 |
+| `verify` seen from a calling contract (CALL + ABI encoding) | 74,501 – 74,785 |
+| `LeanSphincsLayeredLib.verify` inline, integrator frame (vs a warm / cold call) | 73,856 (75,661 / 78,161) |
 | rejection with an inadmissible bottom counter (e.g. an all-zero dummy signature) | ~38 K |
 | standalone `verify` tx on mainnet rules (EIP-7623 floor on 7,908 B of calldata) | ~332 K (estimate) |
-| EIP-8141 frame tx (VERIFY + transfer), ethrex testnet, measured | 516,906 |
+| EIP-8141 frame tx (VERIFY + transfer), ethrex testnet, measured (earlier verifier) | 516,906 |
 
 **Calldata dominates.** The 7,740-byte signature costs about 310 K under the EIP-7623 floor, roughly 4× the
-verifier's execution. Of the ~82 K, the 466 `keccak256` calls (492 Keccak-f permutations) are ~20 K. The rest is
-staging 16-byte values into hash inputs, which the hand-written Yul already does without masking, unrolled where it
-pays. Further micro-optimisation was deliberately not done in this cleanup. It would change the reviewed and proved
-code to cut part of that overhead, and a transaction would still be priced by its calldata. Estimate gas with a real
+verifier's execution. Of the ~73 K, the 466 `keccak256` calls (492 Keccak-f permutations) are ~20 K. The rest is
+staging 16-byte values into hash inputs, which the hand-written Yul does without masking. The WOTS chains and the
+tree climb are fully unrolled with literal offsets: as loops, via-IR spent ~9 K per verify on loop variables and
+stack shuffling (82 K → 73 K). That is what makes the runtime 21 KB. Fully unrolling FORS too would save ~1 K more
+but needs ~33 KB, over the 24,576-byte limit; partial FORS unrolls cost gas. The unrolled blocks are the same
+text as before, so the proofs and the source guard cover each copy. Estimate gas with a real
 signature, not a dummy: rejections exit early.
 
 ## Correctness and formal verification
@@ -62,7 +65,7 @@ Three layers, from the Lean down:
 2. **Proved kernels**: `test/LeanSphincsLayeredKernels.t.sol` proves with halmos (SMT, every input, every path) that
    the verifier's bit-level kernels equal the spec. That covers the SWAR digit sum, the chain step counts, all
    address encodings (chain, leaf, node, message, FORS leaf, nine FORS node levels, each layer's encoding and tree
-   word) and the FORS leaf indices from the byte-reversed digest. A guard test fails if any of the 54 proved snippets
+   word) and the FORS leaf indices from the byte-reversed digest. A guard test fails if any of the 63 proved snippets
    no longer appears verbatim in the verifier. Mutants of the kernels are caught with counterexamples.
 3. **Differential and conformance tests**: `test/LeanSphincsLayeredTest.t.sol` runs all 24 EthLib `verify` vectors,
    the EthLib `sign` outputs, the Lean known answer, 6 KATs with per-layer target-sum edge cases, fuzzed tampering,
@@ -79,14 +82,14 @@ sphincs.art model; EthLib proves functional correctness and domain separation, n
 ```bash
 git submodule update --init                  # forge-std
 pip install pycryptodome eth-abi             # the Python signer, for the FFI test and the fixtures
-forge test                                   # 47 tests
+forge test                                   # 52 tests
 pip install halmos && halmos --match-contract LeanSphincsLayeredKernels   # the proofs, ~7 s
 forge script script/Deploy.s.sol --rpc-url <rpc> --broadcast --private-key <key>   # CREATE2, same address everywhere
 ```
 
 `script/Deploy.s.sol` deploys through the deterministic CREATE2 deployer with a zero salt. Because the bytecode carries
 no metadata, the address depends only on the code and compiler settings (solc 0.8.33, via-IR, 200 runs):
-`0x97440A65BAb301038c26c5A94a4762693145091a`.
+`0x5c9c5020f2eCe2feacCEa2d8a7D092b57568259E`.
 
 Signing (Python reference, reproduces EthLib's vectors byte for byte; stateless, ~2.5 s per signature):
 
@@ -103,9 +106,11 @@ counts signatures.
 ```
 src/LeanSphincsLayeredAsm.sol      the verifier
 src/ILeanSphincsLayered.sol        its interface
+src/LeanSphincsLayeredLib.sol      the same verifier inline (generated: script/gen_lib.py)
 spec/LeanSphincsLayeredSpec.sol    the executable spec (reference only)
 test/LeanSphincsLayeredTest.t.sol      conformance, differential and gas tests
 test/LeanSphincsLayeredKernels.t.sol   halmos proofs of the kernels + the source guard
+test/LeanSphincsLayeredLibTest.t.sol   the inline library against the verifier
 test/fixtures/                     EthLib's vectors (CC0) and the KATs
 script/Deploy.s.sol                CREATE2 deployment
 script/leansphincs_layered_signer.py, make_leansphincs_layered_kat.py, ethlib_sphincs_fixture.py

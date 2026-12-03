@@ -210,11 +210,1935 @@ contract LeanSphincsLayeredAsm {
                 // switches on n into straight-line code. Within a chain only address byte 7
                 // (type | step << 5, memory 0x1F) changes from step to step, so the later steps
                 // rewrite that byte with mstore8: 0x01, 0x21, 0x41 are type 1 at steps 0, 1, 2.
-                // Unrolled by 4: one codeword byte per iteration, chains in ascending order.
+                // Fully unrolled: 16 blocks of 4 chains, one codeword byte each, chains in ascending
+                // order, with off a literal in each block (the block body is the same text). As a loop,
+                // via-IR spent ~4.9 K gas per verify on the induction variables and stack shuffling;
+                // unrolled, the runtime is ~21 KB, under the 24,576-byte limit.
                 // end_i goes to 0x88 + 16i (see MASKING).
                 let chainAdrs := or(P, or(leafLo, 1)) // type CHAIN, step 0
                 let wots := add(layerPtr, 4) // σ_i at layer offset 4 + 16i
-                for { let off := 0 } lt(off, 1024) { off := add(off, 64) } { // off = 64k = 16·4k
+                {
+                    let off := 0
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 64
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 128
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 192
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 256
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 320
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 384
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 448
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 512
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 576
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 640
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 704
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 768
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 832
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 896
+                    let nb := xor(byte(shr(6, off), h), 0xFF)
+                    let ptr := add(wots, off) // σ_{4k}
+                    let slot := add(0x88, off) // end_{4k}
+                    // hi = i = 4k + r < 64 is one byte, at bits 24..31: shl(24, 4k) = shl(20, off).
+                    let a := or(chainAdrs, shl(20, off))
+                    { // chain 4k + 0
+                        let val := calldataload(ptr) // σ_i; unmasked, see MASKING
+                        switch and(nb, 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(a, 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(a, 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, a) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(slot, val)
+                    }
+                    { // chain 4k + 1
+                        let val := calldataload(add(ptr, 16)) // σ_i; unmasked, see MASKING
+                        switch and(shr(2, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 1)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 1))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 16), val)
+                    }
+                    { // chain 4k + 2
+                        let val := calldataload(add(ptr, 32)) // σ_i; unmasked, see MASKING
+                        switch and(shr(4, nb), 3)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 2)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 2))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 32), val)
+                    }
+                    { // chain 4k + 3
+                        let val := calldataload(add(ptr, 48)) // σ_i; unmasked, see MASKING
+                        switch shr(6, nb)
+                        case 0 {} // x = 3: end = σ
+                        case 1 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x40)) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        case 2 {
+                            mstore(0x00, or(or(a, shl(24, 3)), 0x20)) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        default {
+                            mstore(0x00, or(a, shl(24, 3))) // step 0 → 1
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x21) // step 1 → 2
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                            mstore8(0x1F, 0x41) // step 2 → 3
+                            mstore(0x28, val)
+                            val := keccak256(0x08, 0x30)
+                        }
+                        mstore(add(slot, 48), val)
+                    }
+                }
+                {
+                    let off := 960
                     let nb := xor(byte(shr(6, off), h), 0xFF)
                     let ptr := add(wots, off) // σ_{4k}
                     let slot := add(0x88, off) // end_{4k}
@@ -358,16 +2282,90 @@ contract LeanSphincsLayeredAsm {
                 // (0x28..0x57 and 0x00..0x1F).
                 let pathPtr := add(layerPtr, 1028)
                 let nodeAdrs := or(P, 3)
-                for { let l := 0 } lt(l, height) { l := add(l, 1) } {
-                    let p := add(0x28, shl(4, and(shr(l, leaf), 1)))
+                // Unrolled, with ℓ a literal in each block: levels 0..7 for every layer, 8 and 9 for
+                // the top (height 10). As a loop over ℓ, via-IR spent ~120 gas more per level on
+                // stack shuffling (4.4 K per verify).
+                { // level 0 -> 1
+                    let p := add(0x28, shl(4, and(shr(0, leaf), 1)))
                     mstore(p, cur)
-                    calldatacopy(xor(p, 0x10), add(pathPtr, shl(4, l)), 0x10)
-                    let j := shr(add(l, 1), leaf)
-                    mstore(0x00, or(nodeAdrs, or(
-                        or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))),
-                        shl(24, add(l, 1))
-                    )))
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 0), 0x10)
+                    let j := shr(1, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 1))))
                     cur := keccak256(0x08, 0x40)
+                }
+                { // level 1 -> 2
+                    let p := add(0x28, shl(4, and(shr(1, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 16), 0x10)
+                    let j := shr(2, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 2))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 2 -> 3
+                    let p := add(0x28, shl(4, and(shr(2, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 32), 0x10)
+                    let j := shr(3, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 3))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 3 -> 4
+                    let p := add(0x28, shl(4, and(shr(3, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 48), 0x10)
+                    let j := shr(4, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 4))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 4 -> 5
+                    let p := add(0x28, shl(4, and(shr(4, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 64), 0x10)
+                    let j := shr(5, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 5))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 5 -> 6
+                    let p := add(0x28, shl(4, and(shr(5, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 80), 0x10)
+                    let j := shr(6, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 6))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 6 -> 7
+                    let p := add(0x28, shl(4, and(shr(6, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 96), 0x10)
+                    let j := shr(7, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 7))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                { // level 7 -> 8
+                    let p := add(0x28, shl(4, and(shr(7, leaf), 1)))
+                    mstore(p, cur)
+                    calldatacopy(xor(p, 0x10), add(pathPtr, 112), 0x10)
+                    let j := shr(8, leaf)
+                    mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 8))))
+                    cur := keccak256(0x08, 0x40)
+                }
+                if eq(height, 10) {
+                    { // level 8 -> 9
+                        let p := add(0x28, shl(4, and(shr(8, leaf), 1)))
+                        mstore(p, cur)
+                        calldatacopy(xor(p, 0x10), add(pathPtr, 128), 0x10)
+                        let j := shr(9, leaf)
+                        mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 9))))
+                        cur := keccak256(0x08, 0x40)
+                    }
+                    { // level 9 -> 10
+                        let p := add(0x28, shl(4, and(shr(9, leaf), 1)))
+                        mstore(p, cur)
+                        calldatacopy(xor(p, 0x10), add(pathPtr, 144), 0x10)
+                        let j := shr(10, leaf)
+                        mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 10))))
+                        cur := keccak256(0x08, 0x40)
+                    }
                 }
             }
 

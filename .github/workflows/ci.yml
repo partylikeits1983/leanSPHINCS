@@ -36,6 +36,8 @@ jobs:
         run: python3 script/make_leansphincs_layered_kat.py --check
       - name: forge build
         run: forge build
+      - name: generated library is current
+        run: python3 script/gen_lib.py --check
       - name: forge test
         run: forge test -vv
       - name: halmos (the kernel proofs; a loop-bound warning means a path was not explored, so it fails the job)

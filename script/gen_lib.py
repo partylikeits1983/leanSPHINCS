@@ -58,7 +58,8 @@ pragma solidity ^0.8.28;
 ///         calling contract on a signature in its own calldata: no CALL and no memory copy of the 7,740
 ///         bytes. Measured per verify (test/LeanSphincsLayeredLibTest.t.sol): 1.8 K gas less than a warm
 ///         call to the shared verifier, 4.3 K less than a cold one.
-///         The caller's bytecode grows by about 3.3 KB.
+///         The caller's bytecode grows by about 21 KB (the chains are fully unrolled), so a caller with
+///         much code of its own will not fit the 24,576-byte limit: call the shared verifier then.
 ///
 ///         Memory: the verifier uses 0x00..0x497 as fixed scratch. verify() copies that region to free
 ///         memory first (at max(free memory pointer, 0x4A0)) and copies it back before returning, so the

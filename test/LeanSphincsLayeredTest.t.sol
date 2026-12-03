@@ -62,14 +62,15 @@ contract LeanSphincsLayeredTest is Test {
     // a gasleft() delta around the call adds the CALL's account access and the caller's ABI encoding, so
     // it is only logged. The hashing is constant (466 keccak256, 492 Keccak-f permutations); the gas
     // depends on the WOTS step counts, through the chain dispatch (the verifier's layerRoot), and on
-    // nothing else: each chain costs a fixed amount per step count n_i = 3 - x_i, 5 less for n_i > 0 in
-    // the last of the 4 unrolled chains. Those costs, fitted with zero residual over 381 random-digest
+    // nothing else: each chain costs a fixed amount per step count n_i = 3 - x_i. Those costs, fitted with zero residual over random-digest
     // signatures (testFuzz_AcceptsRandomDigestUnderModelRoot's construction) and extremised over every
     // step-count split with Σ n_i = 192 - T = 64 on each layer, put the frame gas of ANY admissible
-    // signature in 80,395..83,482. Measured 81,958..82,289 over the EthLib and fixture signatures and
-    // 81,749..82,456 over the 381 (forge 1.5.1, solc 0.8.33, via-IR). The ceiling is ~200 above the
-    // worst admissible case. If a toolchain change moves the measurement, re-measure and update these.
-    uint256 constant VERIFY_GAS_MAX = 83_700;
+    // signature in 71,220..74,307 (329 signatures; the looped verifier before the unrolling gave
+    // 80,395..83,482 by the same method). Measured 72,732..73,016 over the EthLib and fixture signatures
+    // and 72,469..73,191 over the 329 (forge 1.5.1, solc 0.8.33, via-IR). The
+    // ceiling is ~200 above the worst admissible case. If a toolchain change moves the measurement,
+    // re-measure and update these.
+    uint256 constant VERIFY_GAS_MAX = 74_500;
 
     struct Vector {
         string label;

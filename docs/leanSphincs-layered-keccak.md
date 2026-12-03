@@ -141,10 +141,11 @@ Work:
 | tree nodes (8 + 8 + 10) | 26 | 64 | 26 |
 | **total** | **466** | | **492** |
 
-Gas (Forge; forge 1.5.1, solc 0.8.33, via-IR): **81,958–82,289** in its own call frame over the EthLib and fixture
-signatures. Any admissible signature costs **80,395–83,482**, because the gas depends only on the WOTS step counts.
-That range comes from a zero-residual fit of the per-chain costs over 381 random-digest signatures, extremised over
-every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 83,700. Through an ERC-4337 hybrid account (ECDSA +
+Gas (Forge; forge 1.5.1, solc 0.8.33, via-IR): **72,732–73,016** in its own call frame over the EthLib and fixture
+signatures. Any admissible signature costs **71,220–74,307**, because the gas depends only on the WOTS step counts.
+That range comes from a zero-residual fit of the per-chain costs over 329 random-digest signatures, extremised over
+every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 74,500. (Before the chains and tree climb
+were unrolled: 80,395–83,482.) The ERC-4337 figure below was measured on that earlier verifier. Through an ERC-4337 hybrid account (ECDSA +
 leanSphincs-layered, the `SphincsAccount` this repo used to carry), `validateUserOp` cost about 90.6 K.
 
 **On chain.** On the ethrex privacy testnet (chain 8141), a full EIP-8141 frame transaction used **516,906 gas**:
@@ -156,8 +157,8 @@ below the floor. A cheaper verifier would not make this transaction cheaper.
 **Gas estimation.** Rejections are cheaper than acceptance: about 38 K when the bottom layer's counter is
 inadmissible, which is the case for any random or all-zero dummy signature, and about 67 K when only the top
 layer's is. A wallet that estimates `verificationGasLimit` with a dummy signature therefore underestimates by about
-44 K. The verifier then runs out of gas inside the account's staticcall, which an account that maps a failed
-staticcall to `SIG_VALIDATION_FAILED` reports as AA24, not as out of gas. So budget at least 84 K for the verifier, or estimate with a dummy
+35 K. The verifier then runs out of gas inside the account's staticcall, which an account that maps a failed
+staticcall to `SIG_VALIDATION_FAILED` reports as AA24, not as out of gas. So budget at least 75 K for the verifier, or estimate with a dummy
 whose three counters are admissible. `verify` is `pure`, so simulation and inclusion always agree.
 
 The Yul is derived from `LeanSphincsAsm.sol` (the one-tree leanSphincs verifier, since removed from the repo): the same hash window, MASKING, L/R placement and chain dispatch, all

@@ -113,15 +113,14 @@ contract LeanSphincsLayeredKernels is Test {
         }
     }
 
-    /// layerRoot: the tree NODE address at level l + 1 (index j = leaf >> (l + 1)).
+    /// layerRoot: the tree NODE address at level l + 1 (index j = leaf >> (l + 1)). The verifier unrolls
+    /// the climb: its level-ℓ block is this code with `add(l, 1)` replaced by the literal ℓ + 1 (pinned
+    /// for ℓ = 0..9 by testKernelsAreTheVerifiers), so this proof covers each of them.
     function _kNode(uint256 leaf, uint256 l) internal pure returns (uint256 w) {
         assembly {
             let nodeAdrs := or(0, 3)
             let j := shr(add(l, 1), leaf)
-            w := or(nodeAdrs, or(
-                or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))),
-                shl(24, add(l, 1))
-            ))
+            w := or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, add(l, 1))))
         }
     }
 
@@ -333,7 +332,7 @@ contract LeanSphincsLayeredKernels is Test {
     /// verifier changed under a proof: update the kernel here to the new code and re-run halmos.
     function testKernelsAreTheVerifiers() public view {
         string memory src = _squash(vm.readFile(SRC));
-        string[54] memory snippets = [
+        string[63] memory snippets = [
             // _kSum
             "let d := shr(128, h)",
             "let t := add( and(d, 0x33333333333333333333333333333333), and(shr(2, d), 0x33333333333333333333333333333333) )",
@@ -366,7 +365,16 @@ contract LeanSphincsLayeredKernels is Test {
             "mstore8(0x1F, 0x41)",
             "mstore(0x60, or(P, or(leafLo, 2)))",
             "let nodeAdrs := or(P, 3)",
-            "let j := shr(add(l, 1), leaf) mstore(0x00, or(nodeAdrs, or( or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, add(l, 1)) )))",
+            "let j := shr(1, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 1))))",
+            "let j := shr(2, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 2))))",
+            "let j := shr(3, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 3))))",
+            "let j := shr(4, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 4))))",
+            "let j := shr(5, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 5))))",
+            "let j := shr(6, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 6))))",
+            "let j := shr(7, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 7))))",
+            "let j := shr(8, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 8))))",
+            "let j := shr(9, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 9))))",
+            "let j := shr(10, leaf) mstore(0x00, or(nodeAdrs, or(or(shl(56, and(j, 0xFF)), shl(48, shr(8, j))), shl(24, 10))))",
             // _kMsg
             "mstore(0x00, or(P, 12))",
             "mstore(0x00, or(P, or(12, shl(24, 1))))",
@@ -400,6 +408,9 @@ contract LeanSphincsLayeredKernels is Test {
             assertTrue(vm.contains(src, _squash(snippets[i])), string.concat("not in the verifier: ", snippets[i]));
         }
         assertEq(vm.split(src, "or(0x11,").length - 1, 9, "nine FORS_NODE levels and no other");
+        assertEq(vm.split(src, "or(nodeAdrs,").length - 1, 10, "ten tree NODE levels and no other");
+        assertEq(vm.split(src, "letoff:=").length - 1, 16, "sixteen unrolled blocks of 4 WOTS chains");
+        assertEq(vm.split(src, "leta:=or(chainAdrs,shl(20,off))").length - 1, 16, "each block uses the proved chain address");
     }
 
     /// The source with every `// …` comment and all whitespace removed.
