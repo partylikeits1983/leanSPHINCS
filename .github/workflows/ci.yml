@@ -21,6 +21,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Rust signer and verifier (EthLib vectors, the Lean known answer and the KATs, byte for byte)
+        run: cargo test --release --manifest-path rust/Cargo.toml
+      - name: Rust CLI (the Forge fuzz suite signs with it) and the WASM build
+        run: |
+          cargo build --release --manifest-path rust/Cargo.toml
+          cargo build --release --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown --no-default-features --features wasm
       - name: Python deps
         run: pip install pycryptodome eth-abi halmos
       - name: Python reference vs EthLib (key_gen, sign, verify vectors and the Lean known answer, byte for byte)
@@ -39,6 +48,8 @@ jobs:
       - name: generated library is current
         run: python3 script/gen_lib.py --check
       - name: forge test
+        env:
+          RUST_SIGNER_REQUIRED: "true"
         run: forge test -vv
       - name: halmos (the kernel proofs; a loop-bound warning means a path was not explored, so it fails the job)
         run: |

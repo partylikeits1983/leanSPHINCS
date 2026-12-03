@@ -24,3 +24,6 @@ script/.leansphincs_layered_*.key
 .claude/
 .codex
 .mcp.json
+
+# Rust build output
+rust/target/

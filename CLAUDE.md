@@ -44,7 +44,9 @@ before `leansphincs-layered-only`); do not reintroduce them.
 ```bash
 git submodule update --init                 # forge-std only
 pip install pycryptodome eth-abi halmos     # the FFI test needs pycryptodome on the python3 that PATH resolves
-forge test -vv                              # 52 tests; -vv prints verify gas
+cargo test --release --manifest-path rust/Cargo.toml    # Rust signer/verifier vs EthLib vectors, Lean KA, KATs
+cargo build --release --manifest-path rust/Cargo.toml   # needed by test/LeanSphincsLayeredRustFuzz.t.sol (skips without)
+forge test -vv                              # 57 tests; -vv prints verify gas
 python3 script/gen_lib.py --check           # src/LeanSphincsLayeredLib.sol is generated: never edit it by hand
 halmos --match-contract LeanSphincsLayeredKernels                          # 9 proofs, ~7 s
 python3 script/leansphincs_layered_signer.py ethlib-check test/fixtures/leansphincs-layered-ethlib.json  # ~20 s
@@ -56,6 +58,8 @@ forge script script/Deploy.s.sol --rpc-url <rpc> --broadcast --private-key <key>
 Foundry: solc 0.8.33 (pinned), via-IR, 200 runs, `bytecode_hash = "none"` and `cbor_metadata = false`, so the
 bytecode and the CREATE2 address depend only on the code. `ffi = true`; read access to `test/fixtures` and `src`.
 
-Signer CLI (`script/leansphincs_layered_signer.py`): `sign <seed32> <msg32>`, `keygen <seed32>`, `keygen-file <path>`
+`rust/` (crate `leansphincs-layered`) ports the Python signer function for function, with the same CLI, and builds
+to WASM (`--no-default-features --features wasm`). Keep the two byte-identical: testRustSignerEqualsPython and the
+Rust vector tests check it. Python signer CLI (`script/leansphincs_layered_signer.py`): `sign <seed32> <msg32>`, `keygen <seed32>`, `keygen-file <path>`
 (magic `LS-LYKEY`, 0600, never overwrites), `sign-key <path> <msg32>`, `verify <pk32> <msg32> <sig>`,
 `ethlib-check <fixture>`. Stateless, ~0.5 M hash calls (~2.5 s) per signature.

@@ -13,7 +13,7 @@ original's vectors, the executable spec and the halmos kernel proofs.
 | | |
 |---|---|
 | **signature size** | **7,740 bytes** (public key 32 B) |
-| **signing time** | **~1.4 s** per signature with the Python reference signer (stateless; Apple M4 Pro, Python 3.14) |
+| **signing time** | **~0.04 s** per key and signature with the Rust signer (12 cores; ~0.1 s on one core), ~1.4 s with the Python reference (Apple M4 Pro). Stateless |
 | **verify gas, on chain** | **~73 K** of execution (72,732–73,016 measured; 71,220–74,307 for any valid signature) |
 | **standalone L1 verify transaction** | **~333 K gas**, set by the EIP-7623 calldata floor on the 7,908 B of calldata (measured on anvil, Osaka rules) |
 | **USD on L1** (ETH ≈ $1,580, 3 Dec 2026) | **~$0.26** at 0.5 gwei, **~$2.10** at 4 gwei for the standalone transaction; the verifier's own 73 K inside a larger transaction is **~$0.06** at 0.5 gwei |
@@ -77,7 +77,7 @@ signature, not a dummy: rejections exit early.
 
 ## Correctness and formal verification
 
-Three layers, from the Lean down:
+Four layers, from the Lean down:
 
 1. **Executable spec**: `spec/LeanSphincsLayeredSpec.sol`, a plain transcription of EthLib's Lean definitions
    (each function names the definition it restates). It reproduces the Lean known answer and its intermediate
@@ -91,6 +91,10 @@ Three layers, from the Lean down:
    the EthLib `sign` outputs, the Lean known answer, 6 KATs with per-layer target-sum edge cases, fuzzed tampering,
    random signatures with ground counters, malformed ABI, and the verifier against `Spec.verify` (same verdict,
    same revert data).
+4. **Fuzzing with fresh keys**: `test/LeanSphincsLayeredRustFuzz.t.sol` signs under fuzzed seeds and messages with
+   the Rust signer over FFI (~670 fresh signatures per run). The verifier, the inline library, the spec and the
+   Rust verifier must accept every one within the gas ceiling, and reject every fuzzed single-byte tampering,
+   other message and other key. `test/LeanSphincsLayeredLibTest.t.sol` fuzzes the library against the verifier.
 
 Not proved: memory placement (that no stray low half of a 32-byte store reaches a hash input) and the order of hash
 calls. Those are covered by the vectors, the differential tests and a 52-mutant run, and documented invariant by
@@ -102,7 +106,8 @@ sphincs.art model; EthLib proves functional correctness and domain separation, n
 ```bash
 git submodule update --init                  # forge-std
 pip install pycryptodome eth-abi             # the Python signer, for the FFI test and the fixtures
-forge test                                   # 52 tests
+cargo build --release --manifest-path rust/Cargo.toml   # the Rust signer (the fuzz suite signs with it)
+forge test                                   # 57 tests
 pip install halmos && halmos --match-contract LeanSphincsLayeredKernels   # the proofs, ~7 s
 forge script script/Deploy.s.sol --rpc-url <rpc> --broadcast --private-key <key>   # CREATE2, same address everywhere
 ```
@@ -111,12 +116,26 @@ forge script script/Deploy.s.sol --rpc-url <rpc> --broadcast --private-key <key>
 no metadata, the address depends only on the code and compiler settings (solc 0.8.33, via-IR, 200 runs):
 `0x5c9c5020f2eCe2feacCEa2d8a7D092b57568259E`.
 
-Signing (Python reference, reproduces EthLib's vectors byte for byte; stateless, ~2.5 s per signature):
+Signing: `rust/` is a Rust crate with the signer and an off-chain verifier. It is a function-for-function port of
+the Python reference and reproduces EthLib's vectors, the Lean known answer and the KATs byte for byte. Its CLI
+matches the Python one:
 
 ```bash
-python3 script/leansphincs_layered_signer.py keygen-file my.lslk          # fresh key file (0600), prints root ‖ P
-python3 script/leansphincs_layered_signer.py sign-key my.lslk 0x<msg32>   # abi.encode(pkSeed, pkRoot, sig)
+cd rust && cargo build --release
+target/release/leansphincs-layered keygen-file my.lslk          # fresh key file (0600), prints root ‖ P
+target/release/leansphincs-layered sign-key my.lslk 0x<msg32>   # abi.encode(pkSeed, pkRoot, sig), ~0.04 s
+target/release/leansphincs-layered verify 0x<pk32> 0x<msg32> 0x<sig>
 ```
+
+For the browser, build it to WASM (81 KB). That exports a `LeanSphincsSigner` class (`new(seed)`, `publicKey()`,
+`pkSeed()`, `pkRoot()`, `sign(msg)`) plus `keyGen` and `verify`:
+
+```bash
+cargo build --release --target wasm32-unknown-unknown --no-default-features --features wasm
+wasm-bindgen --target web target/wasm32-unknown-unknown/release/leansphincs_layered.wasm --out-dir pkg
+```
+
+The Python reference (`script/leansphincs_layered_signer.py`, same commands) stays the readable reference.
 
 **Never sign more than 2³⁰ messages with one key, and never reuse a seed in another scheme.** Nothing on chain
 counts signatures.
@@ -131,7 +150,9 @@ spec/LeanSphincsLayeredSpec.sol    the executable spec (reference only)
 test/LeanSphincsLayeredTest.t.sol      conformance, differential and gas tests
 test/LeanSphincsLayeredKernels.t.sol   halmos proofs of the kernels + the source guard
 test/LeanSphincsLayeredLibTest.t.sol   the inline library against the verifier
+test/LeanSphincsLayeredRustFuzz.t.sol  fuzzing with fresh keys signed by the Rust signer
 test/fixtures/                     EthLib's vectors (CC0) and the KATs
+rust/                              the Rust signer and verifier (CLI, library, WASM)
 script/Deploy.s.sol                CREATE2 deployment
 script/leansphincs_layered_signer.py, make_leansphincs_layered_kat.py, ethlib_sphincs_fixture.py
 docs/leanSphincs-layered-keccak.md the byte-level spec summary (EthLib's Lean module is normative)
