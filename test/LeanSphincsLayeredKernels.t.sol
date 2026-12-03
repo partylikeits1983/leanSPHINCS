@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {LeanSphincsLayeredSpec as Spec} from "../spec/LeanSphincsLayeredSpec.sol";
 
 /// @notice Proofs that the verifier's word-packing kernels compute what the spec computes, for ALL inputs.
@@ -409,8 +409,13 @@ contract LeanSphincsLayeredKernels is Test {
         }
         assertEq(vm.split(src, "or(0x11,").length - 1, 9, "nine FORS_NODE levels and no other");
         assertEq(vm.split(src, "or(nodeAdrs,").length - 1, 10, "ten tree NODE levels and no other");
-        assertEq(vm.split(src, "letoff:=").length - 1, 16, "sixteen unrolled blocks of 4 WOTS chains");
-        assertEq(vm.split(src, "leta:=or(chainAdrs,shl(20,off))").length - 1, 16, "each block uses the proved chain address");
+        // The 64 chains: one chainBlock (whose kernels are proved above), called for off = 0, 64, ..., 960.
+        assertEq(vm.split(src, "functionchainBlock(").length - 1, 1, "one chain block");
+        assertEq(vm.split(src, "chainBlock(h,chainAdrs,wots,").length - 1, 17, "the definition and sixteen calls");
+        for (uint256 k = 0; k < 16; k++) {
+            string memory call = string.concat("chainBlock(h,chainAdrs,wots,", vm.toString(64 * k), ")");
+            assertTrue(vm.contains(src, call), call);
+        }
     }
 
     /// The source with every `// …` comment and all whitespace removed.

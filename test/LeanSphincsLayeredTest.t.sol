@@ -3,9 +3,9 @@
 
 pragma solidity ^0.8.28;
 
-import "forge-std/Test.sol";
-import "../src/LeanSphincsLayeredAsm.sol";
-import "../src/ILeanSphincsLayered.sol";
+import {Test} from "forge-std/Test.sol";
+import {LeanSphincsLayeredAsm} from "../src/LeanSphincsLayeredAsm.sol";
+import {ILeanSphincsLayered} from "../src/ILeanSphincsLayered.sol";
 import {LeanSphincsLayeredSpec as Spec} from "../spec/LeanSphincsLayeredSpec.sol";
 
 /// @notice Tests for the leanSPHINCS layered (2^30) keccak256 verifier. The normative spec is EthLib's
@@ -62,15 +62,15 @@ contract LeanSphincsLayeredTest is Test {
     // a gasleft() delta around the call adds the CALL's account access and the caller's ABI encoding, so
     // it is only logged. The hashing is constant (466 keccak256, 492 Keccak-f permutations); the gas
     // depends on the WOTS step counts, through the chain dispatch (the verifier's layerRoot), and on
-    // nothing else: each chain costs a fixed amount per step count n_i = 3 - x_i. Those costs, fitted with zero residual over random-digest
+    // nothing else: each chain i costs a fixed amount per step count n_i = 3 - x_i (the amount depends on i, since
+    // the compiler inlines some chainBlock calls and not others). Those costs, fitted with zero residual over random-digest
     // signatures (testFuzz_AcceptsRandomDigestUnderModelRoot's construction) and extremised over every
     // step-count split with Σ n_i = 192 - T = 64 on each layer, put the frame gas of ANY admissible
-    // signature in 71,220..74,307 (329 signatures; the looped verifier before the unrolling gave
-    // 80,395..83,482 by the same method). Measured 72,732..73,016 over the EthLib and fixture signatures
-    // and 72,469..73,191 over the 329 (forge 1.5.1, solc 0.8.33, via-IR). The
+    // signature in 72,630..75,720 (426 signatures, 192 per-chain costs). Measured 74,272..74,581 over the
+    // EthLib and fixture signatures and 73,981..74,701 over the 426 (forge 1.5.1, solc 0.8.33, via-IR). The
     // ceiling is ~200 above the worst admissible case. If a toolchain change moves the measurement,
     // re-measure and update these.
-    uint256 constant VERIFY_GAS_MAX = 74_500;
+    uint256 constant VERIFY_GAS_MAX = 75_900;
 
     struct Vector {
         string label;
@@ -175,6 +175,7 @@ contract LeanSphincsLayeredTest is Test {
 
     function _assertAcceptsWithinGas(bytes32 pkSeed, bytes32 pkRoot, bytes32 m, bytes memory sig, string memory what)
         internal
+        view
         returns (uint256 used)
     {
         bool ok = verifier.verify(pkSeed, pkRoot, m, sig);
@@ -231,7 +232,7 @@ contract LeanSphincsLayeredTest is Test {
 
     /// EthLib's `sign` outputs verify under the `key_gen` key of the same seed ("The valid cases come
     /// from the sign cases, and the public keys from the key_gen cases"), and not under a flipped message.
-    function testEthLibSignOutputsVerifyUnderKeyGenKeys() public {
+    function testEthLibSignOutputsVerifyUnderKeyGenKeys() public view {
         string memory json = vm.readFile(ETHLIB);
         uint256 signed;
         for (uint256 i = 0; vm.keyExistsJson(json, string.concat(".sign[", vm.toString(i), "]")); i++) {
@@ -265,7 +266,7 @@ contract LeanSphincsLayeredTest is Test {
     /// checked by the Lean kernel) verifies, and the plain-Solidity spec model computes every value the
     /// Lean file pins on the way: the digest, idx, the 24 FORS leaves, the FORS key, and each layer's
     /// codeword, one-time leaf and root. This is what ties the model, used as the oracle below, to Lean.
-    function testLeanKnownAnswer() public {
+    function testLeanKnownAnswer() public view {
         string memory json = vm.readFile(ETHLIB);
         string memory k = ".lean_known_answer.";
         (bytes32 pkSeed, bytes32 pkRoot) = _keyWords(vm.parseJsonBytes(json, string.concat(k, "public_key")));
@@ -287,9 +288,9 @@ contract LeanSphincsLayeredTest is Test {
         assertEq(forsKey, vm.parseJsonBytes(json, string.concat(k, "fors_key")), "FORS key");
 
         string[3] memory names = ["bottom", "middle", "top"];
-        bytes memory msg = forsKey;
+        bytes memory layerMsg = forsKey;
         for (uint256 layer = 0; layer < 3; layer++) {
-            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, msg, sig);
+            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, layerMsg, sig);
             uint256[] memory cw = vm.parseJsonUintArray(json, string.concat(k, names[layer], "_codeword"));
             for (uint256 i = 0; i < 64; i++) {
                 assertEq((r.x >> (2 * i)) & 3, cw[i], string.concat(names[layer], " codeword"));
@@ -305,9 +306,9 @@ contract LeanSphincsLayeredTest is Test {
                 vm.parseJsonBytes(json, string.concat(k, names[layer], "_root")),
                 string.concat(names[layer], " root")
             );
-            msg = abi.encodePacked(r.root);
+            layerMsg = abi.encodePacked(r.root);
         }
-        assertEq(bytes32(bytes16(msg)), pkRoot, "the top root is the key's");
+        assertEq(bytes32(bytes16(layerMsg)), pkRoot, "the top root is the key's");
     }
 
     // ------------------------------------------------------------------
@@ -600,7 +601,7 @@ contract LeanSphincsLayeredTest is Test {
     ///      counters, checked against the model's sums and root as recorded.
     function _isolated(string memory json, uint256 i, uint256 layer, string memory kind)
         internal
-        view
+        pure
         returns (Vector memory v, bytes memory sig, bytes32 modelRoot, uint256[3] memory sums)
     {
         v = _vector(json, i);
@@ -669,7 +670,7 @@ contract LeanSphincsLayeredTest is Test {
     /// were revealed for the signed codeword, not this one, yet verification accepts: the spec checks the
     /// target sum and the root, nothing more, so the rejections above come from the target-sum check
     /// alone, and the verifier accepts signatures no signer produced exactly when the spec does.
-    function testAcceptsSecondAdmissibleCounterUnderItsOwnRoot() public {
+    function testAcceptsSecondAdmissibleCounterUnderItsOwnRoot() public view {
         string memory json = vm.readFile(FIXTURE);
         uint256 n = _count(json);
         for (uint256 i = 0; i < n; i++) {
@@ -686,7 +687,7 @@ contract LeanSphincsLayeredTest is Test {
 
     /// The top layer's chain values and path feed no encoding, so changing one gives a signature that is
     /// valid under the root the spec model computes for it.
-    function testAcceptsSyntheticTopLayerUnderItsOwnRoot() public {
+    function testAcceptsSyntheticTopLayerUnderItsOwnRoot() public view {
         Vector[] memory vs = _vectors();
         uint256[4] memory offs = [OFF_TOP + 4, OFF_TOP + 4 + 16 * 63 + 15, OFF_TOP + 1028, SIG_LEN - 1];
         for (uint256 i = 0; i < vs.length; i++) {
@@ -774,22 +775,22 @@ contract LeanSphincsLayeredTest is Test {
     /// with its lowest bit flipped (the root mismatch path). Each run grinds about 3·2^13.8 counters, so
     /// the run count is lower than the other fuzz tests'.
     /// forge-config: default.fuzz.runs = 48
-    function testFuzz_AcceptsRandomDigestUnderModelRoot(bytes32 pSeed, bytes32 m, bytes32 bodySeed) public {
+    function testFuzz_AcceptsRandomDigestUnderModelRoot(bytes32 pSeed, bytes32 m, bytes32 bodySeed) public view {
         bytes32 pkSeed = pSeed & bytes32(~uint256(type(uint128).max)); // canonical P ‖ 0^16
         bytes16 p = bytes16(pkSeed);
         bytes memory sig = _randomSig(bodySeed);
 
         (bytes32 d0, bytes32 d1) = Spec.digests(p, m, Spec.n16(sig, 0));
         uint256 idx = Spec.digestIndex(d0, d1);
-        bytes memory msg = Spec.forsKey(p, d0, d1, idx, sig);
+        bytes memory layerMsg = Spec.forsKey(p, d0, d1, idx, sig);
         for (uint256 layer = 0; layer < 3; layer++) {
             (uint256 tree, uint256 leaf) = Spec.otsKey(layer, idx);
-            _setCounter(sig, layer, _grindCounter(p, Spec.adr(4, 0, layer, tree, 0, leaf), msg));
-            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, msg, sig);
+            _setCounter(sig, layer, _grindCounter(p, Spec.adr(4, 0, layer, tree, 0, leaf), layerMsg));
+            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, layerMsg, sig);
             assertEq(r.sum, T, "model: the ground counter is admissible");
-            msg = abi.encodePacked(r.root);
+            layerMsg = abi.encodePacked(r.root);
         }
-        bytes32 root = bytes32(bytes16(msg));
+        bytes32 root = bytes32(bytes16(layerMsg));
         (bytes32 root2,) = Spec.rootOf(pkSeed, m, sig);
         assertEq(root2, root, "model root");
 
@@ -997,8 +998,8 @@ contract LeanSphincsLayeredTest is Test {
     /// The least counter c whose encoding d = Th(P, A_enc, msg ‖ LE32(c)) has digit sum T. Only a search:
     /// the digit sum here is popcount(d) + popcount(d & 0xAA…AA) (a 2-bit digit is its low bit plus twice
     /// its high bit), and callers check the spec model's own sum.
-    function _grindCounter(bytes16 p, bytes16 adr, bytes memory msg) internal pure returns (uint256 c) {
-        bytes memory buf = abi.encodePacked(p, adr, msg, bytes4(0));
+    function _grindCounter(bytes16 p, bytes16 adr, bytes memory layerMsg) internal pure returns (uint256 c) {
+        bytes memory buf = abi.encodePacked(p, adr, layerMsg, bytes4(0));
         bool found;
         assembly ("memory-safe") {
             function popcount128(x) -> r {

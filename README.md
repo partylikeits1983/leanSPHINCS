@@ -4,7 +4,7 @@
 
 A gas-optimized version of the leanSPHINCS verifier from
 [nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-), the original repository, whose history this one
-keeps. It is cut down to the single layered verifier, with the WOTS chains and the tree climb unrolled (~82 K → ~73 K
+keeps. It is cut down to the single layered verifier, with its hot loops restructured (~82 K → ~74 K
 gas per verify). It has the same scheme and the same verdicts on every signature, and it is checked against the
 original's vectors, the executable spec and the halmos kernel proofs.
 
@@ -14,12 +14,12 @@ original's vectors, the executable spec and the halmos kernel proofs.
 |---|---|
 | **signature size** | **7,740 bytes** (public key 32 B) |
 | **signing time** | **~0.04 s** per key and signature with the Rust signer (12 cores; ~0.1 s on one core), ~1.4 s with the Python reference (Apple M4 Pro). Stateless |
-| **verify gas, on chain** | **~73 K** of execution (72,732–73,016 measured; 71,220–74,307 for any valid signature) |
+| **verify gas, on chain** | **~74 K** of execution (74,272–74,581 measured; 72,630–75,720 for any valid signature) |
 | **standalone L1 verify transaction** | **~333 K gas**, set by the EIP-7623 calldata floor on the 7,908 B of calldata (measured on anvil, Osaka rules) |
-| **USD on L1** (ETH ≈ $1,580, 3 Dec 2026) | **~$0.26** at 0.5 gwei, **~$2.10** at 4 gwei for the standalone transaction; the verifier's own 73 K inside a larger transaction is **~$0.06** at 0.5 gwei |
+| **USD on L1** (ETH ≈ $1,580, 3 Dec 2026) | **~$0.26** at 0.5 gwei, **~$2.10** at 4 gwei for the standalone transaction; the verifier's own 74 K inside a larger transaction is **~$0.06** at 0.5 gwei |
 
 USD = gas × gas price × ETH price; both prices move, so recompute before relying on these. In a standalone transaction
-the calldata floor (333 K) is above calldata plus execution (146 K + 73 K), so the signature's size, not the
+the calldata floor (333 K) is above calldata plus execution (146 K + 74 K), so the signature's size, not the
 verifier, sets the price.
 
 One contract: a stateless post-quantum signature verifier for **leanSPHINCS as
@@ -38,8 +38,8 @@ interface ILeanSphincsLayered {
 | security | **127-bit SUF-CMA up to 1.18·10⁹ signatures per key** (2^30.1), proved in the sphincs.art Lean model |
 | public key | 32 B, `root ‖ P`, passed as `pkSeed = P ‖ 0¹⁶`, `pkRoot = root ‖ 0¹⁶` |
 | signature | 7,740 B |
-| verify gas | **~73 K** (72,732–73,016 measured; 71,220–74,307 for any valid signature) |
-| bytecode | 21,375 B (chains unrolled), no metadata hash |
+| verify gas | **~74 K** (74,272–74,581 measured; 72,630–75,720 for any valid signature) |
+| bytecode | 12,395 B, no metadata hash; 712 lines of source |
 
 ## Why this verifier
 
@@ -48,7 +48,7 @@ signature budget at full security:
 
 | leanSPHINCS set | Signatures per key at ~128 bits | Proof | Sig | Verify |
 |---|---|---|---|---|
-| **layered 10+8+8, FORS 24×10 (this one)** | **1.18·10⁹ at 127 bits, any (stateless) signer** | Lean | 7,740 B | ~73 K |
+| **layered 10+8+8, FORS 24×10 (this one)** | **1.18·10⁹ at 127 bits, any (stateless) signer** | Lean | 7,740 B | ~74 K |
 | one tree h=26, FORS 24×10 | 1.15·10⁹ at 127 bits, only with a full 16 MiB key (22 M / 210 K pruned) | Lean | 5,684 B | ~53 K |
 | one tree h=26, FORS 20×9 / 13×12 | ~1.1·10⁸ (estimates) | none | 4,660 / 4,164 B | ~44 / ~39 K |
 
@@ -58,22 +58,21 @@ Everything removed, including the ERC-4337 and EIP-8141 accounts, is in the git 
 
 | What | Gas |
 |---|---|
-| `verify`, verifier call frame | 72,732 – 73,016 (6 KATs + a fresh signature) |
-| `verify`, any valid signature (fitted bound; the tests gate at 74,500) | 71,220 – 74,307 |
-| `verify` seen from a calling contract (CALL + ABI encoding) | 74,501 – 74,785 |
-| `LeanSphincsLayeredLib.verify` inline, integrator frame (vs a warm / cold call) | 73,856 (75,661 / 78,161) |
+| `verify`, verifier call frame | 74,272 – 74,581 (6 KATs, EthLib vectors, fresh signatures) |
+| `verify`, any valid signature (fitted bound; the tests gate at 75,900) | 72,630 – 75,720 |
+| `verify` seen from a calling contract (CALL + ABI encoding) | 76,041 – 76,273 |
+| `LeanSphincsLayeredLib.verify` inline, integrator frame (vs a warm / cold call) | 75,348 (77,153 / 79,653) |
 | rejection with an inadmissible bottom counter (e.g. an all-zero dummy signature) | ~38 K |
 | standalone `verify` tx on mainnet rules (EIP-7623 floor on 7,908 B of calldata) | ~332 K (estimate) |
 | EIP-8141 frame tx (VERIFY + transfer), ethrex testnet, measured (earlier verifier) | 516,906 |
 
 **Calldata dominates.** The 7,740-byte signature costs about 310 K under the EIP-7623 floor, roughly 4× the
-verifier's execution. Of the ~73 K, the 466 `keccak256` calls (492 Keccak-f permutations) are ~20 K. The rest is
-staging 16-byte values into hash inputs, which the hand-written Yul does without masking. The WOTS chains and the
-tree climb are fully unrolled with literal offsets: as loops, via-IR spent ~9 K per verify on loop variables and
-stack shuffling (82 K → 73 K). That is what makes the runtime 21 KB. Fully unrolling FORS too would save ~1 K more
-but needs ~33 KB, over the 24,576-byte limit; partial FORS unrolls cost gas. The unrolled blocks are the same
-text as before, so the proofs and the source guard cover each copy. Estimate gas with a real
-signature, not a dummy: rejections exit early.
+verifier's execution. Of the ~74 K, the 466 `keccak256` calls (492 Keccak-f permutations) are ~20 K. The rest is
+staging 16-byte values into hash inputs, which the hand-written Yul does without masking. As loops, the WOTS chains
+and the tree climb cost ~9 K more per verify in loop variables and stack shuffling (82 K). The chains now run as 16
+calls to one 4-chain block, and the 10 climb levels are written out. Writing out all 64 chains would save another
+~1.5 K (73 K), but at 2,600 lines of repeated code. That trade was taken the other way for auditability. Estimate
+gas with a real signature, not a dummy: rejections exit early.
 
 ## Correctness and formal verification
 
@@ -114,7 +113,7 @@ forge script script/Deploy.s.sol --rpc-url <rpc> --broadcast --private-key <key>
 
 `script/Deploy.s.sol` deploys through the deterministic CREATE2 deployer with a zero salt. Because the bytecode carries
 no metadata, the address depends only on the code and compiler settings (solc 0.8.33, via-IR, 200 runs):
-`0x5c9c5020f2eCe2feacCEa2d8a7D092b57568259E`.
+`0x4de6526D75064ecC8FbCDB26a06B3E4473edEd61`.
 
 Signing: `rust/` is a Rust crate with the signer and an off-chain verifier. It is a function-for-function port of
 the Python reference and reproduces EthLib's vectors, the Lean known answer and the KATs byte for byte. Its CLI

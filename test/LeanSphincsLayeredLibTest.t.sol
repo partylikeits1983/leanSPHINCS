@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import "forge-std/Test.sol";
-import "../src/LeanSphincsLayeredAsm.sol";
-import "../src/LeanSphincsLayeredLib.sol";
-import "../src/ILeanSphincsLayered.sol";
+import {Test, console} from "forge-std/Test.sol";
+import {LeanSphincsLayeredAsm} from "../src/LeanSphincsLayeredAsm.sol";
+import {LeanSphincsLayeredLib} from "../src/LeanSphincsLayeredLib.sol";
+import {ILeanSphincsLayered} from "../src/ILeanSphincsLayered.sol";
 
 /// @dev An integrator: verifies a signature from its own calldata, inline or through the shared verifier.
 contract Integrator {
@@ -140,7 +140,7 @@ contract LeanSphincsLayeredLibTest is Test {
 
     /// The gas an integrator pays per verify, inline vs through the shared verifier. The verifier is cold
     /// on the first call of this test's transaction and warm on the second.
-    function testLibSavesGas() public {
+    function testLibSavesGas() public view {
         V memory v = _v(0);
         integrator.viaContract(address(verifier), v.pkSeed, v.pkRoot, v.message, v.sig);
         uint256 coldCall = vm.lastCallGas().gasTotalUsed;

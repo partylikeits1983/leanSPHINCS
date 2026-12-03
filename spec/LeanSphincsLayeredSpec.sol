@@ -70,16 +70,20 @@ library LeanSphincsLayeredSpec {
         pure
         returns (bytes32 root, uint256[3] memory sums)
     {
+        // Casting to bytes16 is safe because P is the high half of pkSeed (the key is high-aligned).
+        // forge-lint: disable-next-line(unsafe-typecast)
         bytes16 p = bytes16(pkSeed);
         (bytes32 d0, bytes32 d1) = digests(p, m, n16(sig, 0));
         uint256 idx = digestIndex(d0, d1);
-        bytes memory msg = forsKey(p, d0, d1, idx, sig);
+        bytes memory layerMsg = forsKey(p, d0, d1, idx, sig);
         for (uint256 layer = 0; layer < 3; layer++) {
-            Layer memory r = layerRoot(p, layer, idx, msg, sig);
+            Layer memory r = layerRoot(p, layer, idx, layerMsg, sig);
             sums[layer] = r.sum;
-            msg = abi.encodePacked(r.root);
+            layerMsg = abi.encodePacked(r.root);
         }
-        root = bytes32(bytes16(msg));
+        // Casting to bytes16 is safe because layerMsg is the 16-byte top root (abi.encodePacked of a bytes16).
+        // forge-lint: disable-next-line(unsafe-typecast)
+        root = bytes32(bytes16(layerMsg));
     }
 
     // ------------------------------------------------------------------
@@ -94,6 +98,8 @@ library LeanSphincsLayeredSpec {
     {
         require(t < 32 && step < 8 && layer < 256 && tree < 2 ** 32 && hi < 2 ** 24 && lo < 2 ** 32, "field range");
         return bytes16(
+            // Casting to uint8 is safe because the require above bounds t + 32·step < 256 and layer < 256.
+            // forge-lint: disable-next-line(unsafe-typecast)
             abi.encodePacked(le(lo, 4), le(hi, 3), uint8(t + 32 * step), uint8(layer), le(tree, 4), bytes3(0))
         );
     }
@@ -178,15 +184,16 @@ library LeanSphincsLayeredSpec {
 
     /// Verify.lean layerRoot without the codeword? check: the encoding, the 64 chains, the one-time
     /// leaf, then Tree.fold up the layer's tree, at OtsKey.ofIndex(layer, idx).
-    function layerRoot(bytes16 p, uint256 layer, uint256 idx, bytes memory msg, bytes memory sig)
+    function layerRoot(bytes16 p, uint256 layer, uint256 idx, bytes memory layerMsg, bytes memory sig)
         internal
         pure
         returns (Layer memory r)
     {
         (uint256 tree, uint256 leaf) = otsKey(layer, idx);
         uint256 off = layerOff(layer);
-        bytes16 enc =
-            th(p, adr(TYPE_ENCODING, 0, layer, tree, 0, leaf), abi.encodePacked(msg, le(counterAt(sig, layer), 4)));
+        bytes16 enc = th(
+            p, adr(TYPE_ENCODING, 0, layer, tree, 0, leaf), abi.encodePacked(layerMsg, le(counterAt(sig, layer), 4))
+        );
         r.x = leNumber(enc);
         r.sum = digitSum(r.x);
         bytes memory ends;
@@ -258,6 +265,8 @@ library LeanSphincsLayeredSpec {
     function le(uint256 x, uint256 len) internal pure returns (bytes memory b) {
         b = new bytes(len);
         for (uint256 j = 0; j < len; j++) {
+            // Casting to uint8 keeps byte j of x, which is the intent.
+            // forge-lint: disable-next-line(unsafe-typecast)
             b[j] = bytes1(uint8(x >> (8 * j)));
         }
     }

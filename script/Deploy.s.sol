@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import "forge-std/Script.sol";
-import "../src/LeanSphincsLayeredAsm.sol";
+import {Script, console} from "forge-std/Script.sol";
+import {LeanSphincsLayeredAsm} from "../src/LeanSphincsLayeredAsm.sol";
 
 /// @notice Deploys the verifier through the deterministic CREATE2 deployer (0x4e59b448…4956C) with a zero
 ///         salt. The build carries no metadata hash (foundry.toml), so the address depends only on the

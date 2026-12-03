@@ -45,6 +45,10 @@ jobs:
         run: python3 script/make_leansphincs_layered_kat.py --check
       - name: forge build
         run: forge build
+      - name: formatting and lint (sources and spec)
+        run: |
+          forge fmt --check src spec
+          forge lint src spec
       - name: generated library is current
         run: python3 script/gen_lib.py --check
       - name: forge test

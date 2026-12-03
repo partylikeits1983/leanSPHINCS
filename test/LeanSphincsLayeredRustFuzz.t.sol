@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import "forge-std/Test.sol";
-import "../src/LeanSphincsLayeredAsm.sol";
+import {Test} from "forge-std/Test.sol";
+import {LeanSphincsLayeredAsm} from "../src/LeanSphincsLayeredAsm.sol";
 import {Integrator} from "./LeanSphincsLayeredLibTest.t.sol";
 import {LeanSphincsLayeredSpec as Spec} from "../spec/LeanSphincsLayeredSpec.sol";
 
@@ -15,7 +15,7 @@ contract LeanSphincsLayeredRustFuzz is Test {
     string constant BIN = "rust/target/release/leansphincs-layered";
     string constant PY = "script/leansphincs_layered_signer.py";
     uint256 constant SIG_LEN = 7740;
-    uint256 constant VERIFY_GAS_MAX = 74_500; // as LeanSphincsLayeredTest
+    uint256 constant VERIFY_GAS_MAX = 75_900; // as LeanSphincsLayeredTest
 
     LeanSphincsLayeredAsm verifier;
     Integrator integrator;

@@ -11,7 +11,7 @@ tests, signer, deploy script. Other SPHINCS+ variants and the account contracts 
 before `leansphincs-layered-only`); do not reintroduce them.
 
 - Keccak-256 opcode, n = 16; hypertree of 3 layers, heights 10 (top), 8, 8 (h = 26); FORS k = 24, a = 10, no root
-  hash; WOTS+C v = 64, w = 4, T = 128 on every layer. 7,740-B signature, 466 keccak256 calls, ~73 K gas.
+  hash; WOTS+C v = 64, w = 4, T = 128 on every layer. 7,740-B signature, 466 keccak256 calls, ~74 K gas.
 - EthLib's 16-byte address `lo4 ‖ hi3 ‖ type+32·step ‖ layer1 ‖ tree4 ‖ 0³`, hash input `P ‖ address ‖ payload`.
   Not a FIPS 205 ADRS. Byte-for-byte fixed: a change makes a different scheme.
 - Keys high-aligned: `pkSeed = P ‖ 0¹⁶`, `pkRoot = root ‖ 0¹⁶`. A nonzero low half reverts "Invalid public key",
@@ -28,14 +28,14 @@ before `leansphincs-layered-only`); do not reintroduce them.
   **If you edit the verifier**: update the matching kernel and snippet, re-run halmos, and confirm no loop-bound
   warning. A halmos "PASS" with a loop-bound warning is not a proof.
 - `test/LeanSphincsLayeredTest.t.sol`: EthLib vectors, the Lean known answer, KATs, tampering, random signatures,
-  the gas ceiling (`VERIFY_GAS_MAX = 74,500`), and the verifier against `Spec.verify` (same verdict, same revert data).
+  the gas ceiling (`VERIFY_GAS_MAX = 75,900`), and the verifier against `Spec.verify` (same verdict, same revert data).
 - The verifier's assembly deliberately clobbers the free-memory pointer and exits only by `return`/`revert`. It is
   NOT memory-safe in the Yul sense: never add a fall-through exit or the `memory-safe` annotation. Its HASH WINDOW,
   MASKING and L/R PLACEMENT comments are the invariants the unproved part rests on.
-- The WOTS chains (16 blocks) and the tree climb (10 levels) are unrolled with literals: as loops via-IR spent ~9 K
-  gas on stack shuffling. Edit one block and you must edit all of them identically: the guard counts the blocks
-  and the copies of the chain-address kernel, and every verify exercises every chain.
-  The runtime is ~21 KB of the 24,576-byte limit, so further unrolling (FORS: ~33 KB) does not fit.
+- The 64 WOTS chains run as 16 calls to one `chainBlock` (4 chains); the 10 tree-climb levels are written out with
+  literals. As loops via-IR spent ~9 K gas more; writing out all 64 chains saves ~1.5 K but costs ~1,900 lines, and
+  readability won. The source guard pins the 16 call offsets. The gas bound in the tests is a zero-residual fit with
+  one cost per chain (the compiler inlines some chainBlock calls and not others), so re-fit it after any change.
 - `src/LeanSphincsLayeredLib.sol` is generated from the contract by `script/gen_lib.py`: regenerate after any
   verifier edit.
 

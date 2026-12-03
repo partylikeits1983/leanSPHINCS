@@ -141,11 +141,11 @@ Work:
 | tree nodes (8 + 8 + 10) | 26 | 64 | 26 |
 | **total** | **466** | | **492** |
 
-Gas (Forge; forge 1.5.1, solc 0.8.33, via-IR): **72,732–73,016** in its own call frame over the EthLib and fixture
-signatures. Any admissible signature costs **71,220–74,307**, because the gas depends only on the WOTS step counts.
-That range comes from a zero-residual fit of the per-chain costs over 329 random-digest signatures, extremised over
-every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 74,500. (Before the chains and tree climb
-were unrolled: 80,395–83,482.) The ERC-4337 figure below was measured on that earlier verifier. Through an ERC-4337 hybrid account (ECDSA +
+Gas (Forge; forge 1.5.1, solc 0.8.33, via-IR): **74,272–74,581** in its own call frame over the EthLib and fixture
+signatures. Any admissible signature costs **72,630–75,720**, because the gas depends only on the WOTS step counts.
+That range comes from a zero-residual fit of the per-chain costs over 426 random-digest signatures, extremised over
+every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 75,900. (The original looped verifier:
+80,395–83,482.) The ERC-4337 figure below was measured on that earlier verifier. Through an ERC-4337 hybrid account (ECDSA +
 leanSphincs-layered, the `SphincsAccount` this repo used to carry), `validateUserOp` cost about 90.6 K.
 
 **On chain.** On the ethrex privacy testnet (chain 8141), a full EIP-8141 frame transaction used **516,906 gas**:
