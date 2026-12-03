@@ -5,6 +5,8 @@ pragma solidity ^0.8.28;
 
 import "forge-std/Test.sol";
 import "../src/LeanSphincsLayeredAsm.sol";
+import "../src/ILeanSphincsLayered.sol";
+import {LeanSphincsLayeredSpec as Spec} from "../spec/LeanSphincsLayeredSpec.sol";
 
 /// @notice Tests for the leanSPHINCS layered (2^30) keccak256 verifier. The normative spec is EthLib's
 ///         Lean module EthLib/Cryptography/Sphincs/ (ethereum/EthLib PR #152 at aa99d5f); the summary is
@@ -14,7 +16,7 @@ import "../src/LeanSphincsLayeredAsm.sol";
 ///           vectors (CC0; script/ethlib_sphincs_fixture.py): every `verify` case (valid, tampered, wrong
 ///           key or message, bad lengths), the `sign` outputs under the `key_gen` keys, and the Lean known
 ///           answer (Proofs/Sphincs/KnownAnswer.lean), whose intermediate values (digest, idx, FORS leaves,
-///           FORS key, and each layer's codeword, one-time leaf and root) the spec model below reproduces.
+///           FORS key, and each layer's codeword, one-time leaf and root) the spec model (spec/LeanSphincsLayeredSpec.sol) reproduces.
 ///         - Known answers: test/fixtures/leansphincs-layered-keccak-kat.json, from the Python reference
 ///           signer (script/make_leansphincs_layered_kat.py), with per-layer counter substitutions.
 ///         - Rejection: message, key (zero key words included) and per-field signature tampering on every
@@ -23,8 +25,8 @@ import "../src/LeanSphincsLayeredAsm.sol";
 ///           T, and a second admissible one, with every layer above re-ground (fixture `isolate`), judged
 ///           under the root the spec model folds the result to: only that layer's check can reject the
 ///           first two, and the third must verify.
-///         - Spec model: a plain-Solidity re-implementation of verification (bottom of this file), without
-///           the target-sum check, checked against the Lean known answer. The verifier must accept exactly
+///         - Spec model: spec/LeanSphincsLayeredSpec.sol, a plain-Solidity transcription of the Lean
+///           (rootOf: verification without the target-sum check), checked against the Lean known answer. The verifier must accept exactly
 ///           what the model accepts on tampered signatures, and on random signatures whose three counters
 ///           are ground here (fresh idx, FORS leaves, codewords and paths on every run).
 ///         - Malformed input: the two Error(string) reverts (fuzzed over the key's low half), the length
@@ -140,14 +142,6 @@ contract LeanSphincsLayeredTest is Test {
         t[at] = bytes1(uint8(t[at]) ^ delta);
     }
 
-    function _layerOff(uint256 layer) internal pure returns (uint256) {
-        return layer == 0 ? OFF_BOTTOM : layer == 1 ? OFF_MIDDLE : OFF_TOP;
-    }
-
-    function _layerHeight(uint256 layer) internal pure returns (uint256) {
-        return layer == 2 ? 10 : 8;
-    }
-
     /// @dev A copy of `sig` with layer `layer`'s counter set to LE32(c).
     function _withCounter(bytes memory sig, uint256 layer, uint256 c) internal pure returns (bytes memory t) {
         require(c < 2 ** 32, "counter is a u32");
@@ -156,16 +150,9 @@ contract LeanSphincsLayeredTest is Test {
     }
 
     function _setCounter(bytes memory t, uint256 layer, uint256 c) internal pure {
-        uint256 off = _layerOff(layer);
+        uint256 off = Spec.layerOff(layer);
         for (uint256 j = 0; j < 4; j++) {
             t[off + j] = bytes1(uint8(c >> (8 * j)));
-        }
-    }
-
-    function _counterAt(bytes memory sig, uint256 layer) internal pure returns (uint256 c) {
-        uint256 off = _layerOff(layer);
-        for (uint256 j = 0; j < 4; j++) {
-            c |= uint256(uint8(sig[off + j])) << (8 * j);
         }
     }
 
@@ -287,21 +274,21 @@ contract LeanSphincsLayeredTest is Test {
         assertFalse(verifier.verify(pkSeed, pkRoot, m ^ bytes32(uint256(1)), sig), "Lean known answer: other m");
 
         bytes16 p = bytes16(pkSeed);
-        (bytes32 d0, bytes32 d1) = _digests(p, m, _n(sig, 0));
+        (bytes32 d0, bytes32 d1) = Spec.digests(p, m, Spec.n16(sig, 0));
         assertEq(abi.encodePacked(d0, d1), vm.parseJsonBytes(json, string.concat(k, "digest")), "digest");
-        uint256 idx = _idx(d0, d1);
+        uint256 idx = Spec.digestIndex(d0, d1);
         assertEq(idx, vm.parseJsonUint(json, string.concat(k, "idx")), "idx");
         uint256[] memory leaves = vm.parseJsonUintArray(json, string.concat(k, "leaves"));
         for (uint256 kappa = 0; kappa < K; kappa++) {
-            assertEq(_forsLeaf(d0, d1, kappa), leaves[kappa], "FORS leaf");
+            assertEq(Spec.forsLeaf(d0, d1, kappa), leaves[kappa], "FORS leaf");
         }
-        bytes memory forsKey = _modelForsKey(p, d0, d1, idx, sig);
+        bytes memory forsKey = Spec.forsKey(p, d0, d1, idx, sig);
         assertEq(forsKey, vm.parseJsonBytes(json, string.concat(k, "fors_key")), "FORS key");
 
         string[3] memory names = ["bottom", "middle", "top"];
         bytes memory msg = forsKey;
         for (uint256 layer = 0; layer < 3; layer++) {
-            ModelLayer memory r = _modelLayer(p, layer, idx, msg, sig);
+            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, msg, sig);
             uint256[] memory cw = vm.parseJsonUintArray(json, string.concat(k, names[layer], "_codeword"));
             for (uint256 i = 0; i < 64; i++) {
                 assertEq((r.x >> (2 * i)) & 3, cw[i], string.concat(names[layer], " codeword"));
@@ -367,15 +354,15 @@ contract LeanSphincsLayeredTest is Test {
             assertEq(pkSeed, v.pkSeed, "pkSeed = publicKey[16:32]");
             assertEq(pkRoot, v.pkRoot, "pkRoot = publicKey[0:16]");
             for (uint256 layer = 0; layer < 3; layer++) {
-                assertEq(_counterAt(v.sig, layer), v.counters[layer], "counter = LE32 at the layer's offset");
+                assertEq(Spec.counterAt(v.sig, layer), v.counters[layer], "counter = LE32 at the layer's offset");
             }
-            (bytes32 d0, bytes32 d1) = _digests(bytes16(v.pkSeed), v.message, _n(v.sig, 0));
-            assertEq(_idx(d0, d1), v.idx, "idx");
+            (bytes32 d0, bytes32 d1) = Spec.digests(bytes16(v.pkSeed), v.message, Spec.n16(v.sig, 0));
+            assertEq(Spec.digestIndex(d0, d1), v.idx, "idx");
             assertEq(v.forsIndices.length, K, "24 FORS leaves");
             for (uint256 kappa = 0; kappa < K; kappa++) {
-                assertEq(_forsLeaf(d0, d1, kappa), v.forsIndices[kappa], "FORS leaf");
+                assertEq(Spec.forsLeaf(d0, d1, kappa), v.forsIndices[kappa], "FORS leaf");
             }
-            (bytes32 root, uint256[3] memory sums) = _modelRoot(v.pkSeed, v.message, v.sig);
+            (bytes32 root, uint256[3] memory sums) = Spec.rootOf(v.pkSeed, v.message, v.sig);
             assertEq(root, v.pkRoot, string.concat("model root, ", v.label));
             for (uint256 layer = 0; layer < 3; layer++) {
                 assertEq(sums[layer], T, string.concat("model codeword sum, ", v.label));
@@ -572,7 +559,7 @@ contract LeanSphincsLayeredTest is Test {
         for (uint256 i = 0; i < vs.length; i++) {
             for (uint256 layer = 0; layer < 3; layer++) {
                 for (uint256 j = 0; j < 4; j++) {
-                    uint256 at = _layerOff(layer) + j;
+                    uint256 at = Spec.layerOff(layer) + j;
                     assertFalse(_verify(vs[i], _flipped(vs[i].sig, at, 0x01)), string.concat("counter, ", vs[i].label));
                     assertFalse(_verify(vs[i], _flipped(vs[i].sig, at, 0x80)), string.concat("counter, ", vs[i].label));
                 }
@@ -584,13 +571,13 @@ contract LeanSphincsLayeredTest is Test {
     function testRejectsTamperedLayerFields() public view {
         string[3] memory names = ["bottom", "middle", "top"];
         for (uint256 layer = 0; layer < 3; layer++) {
-            uint256 off = _layerOff(layer);
-            uint256 h = _layerHeight(layer);
+            uint256 off = Spec.layerOff(layer);
+            uint256 h = Spec.layerHeight(layer);
             _assertFieldBound(off + 4, 16, string.concat(names[layer], " sigma_0"));
             _assertFieldBound(off + 4 + 16 * 63, 16, string.concat(names[layer], " sigma_63"));
             _assertFieldBound(off + 1028, 16, string.concat(names[layer], " path[0]"));
             _assertFieldBound(off + 1028 + 16 * (h - 1), 16, string.concat(names[layer], " path[last]"));
-            assertEq(off + 1028 + 16 * h, layer == 2 ? SIG_LEN : _layerOff(layer + 1), "the layer's path ends it");
+            assertEq(off + 1028 + 16 * h, layer == 2 ? SIG_LEN : Spec.layerOff(layer + 1), "the layer's path ends it");
         }
     }
 
@@ -624,7 +611,7 @@ contract LeanSphincsLayeredTest is Test {
             // Below the substituted layer nothing changes.
             if (l < layer) assertEq(counters[l], v.counters[l], "layers below keep their counters");
         }
-        (modelRoot, sums) = _modelRoot(v.pkSeed, v.message, sig);
+        (modelRoot, sums) = Spec.rootOf(v.pkSeed, v.message, sig);
         assertEq(modelRoot, vm.parseJsonBytes32(json, string.concat(k, "modelRoot")), "fixture model root");
         uint256[] memory want = vm.parseJsonUintArray(json, string.concat(k, "sums"));
         for (uint256 l = 0; l < 3; l++) {
@@ -689,7 +676,7 @@ contract LeanSphincsLayeredTest is Test {
                 (Vector memory v, bytes memory sig, bytes32 root, uint256[3] memory sums) =
                     _isolated(json, i, layer, "other");
                 assertTrue(sums[0] == T && sums[1] == T && sums[2] == T, "all admissible");
-                assertTrue(_counterAt(sig, layer) != v.counters[layer], "another counter");
+                assertTrue(Spec.counterAt(sig, layer) != v.counters[layer], "another counter");
                 assertTrue(root != v.pkRoot, "root moved");
                 _assertAcceptsWithinGas(v.pkSeed, root, v.message, sig, string.concat("other codeword, ", v.label));
             }
@@ -704,7 +691,7 @@ contract LeanSphincsLayeredTest is Test {
         for (uint256 i = 0; i < vs.length; i++) {
             for (uint256 j = 0; j < offs.length; j++) {
                 bytes memory sig = _flipped(vs[i].sig, offs[j], 0x5a);
-                (bytes32 root, uint256[3] memory sums) = _modelRoot(vs[i].pkSeed, vs[i].message, sig);
+                (bytes32 root, uint256[3] memory sums) = Spec.rootOf(vs[i].pkSeed, vs[i].message, sig);
                 assertTrue(sums[0] == T && sums[1] == T && sums[2] == T, "encodings unchanged");
                 assertTrue(root != vs[i].pkRoot, "root moved");
                 _assertAcceptsWithinGas(vs[i].pkSeed, root, vs[i].message, sig, string.concat("synthetic, ", vs[i].label));
@@ -716,6 +703,50 @@ contract LeanSphincsLayeredTest is Test {
     // Against the spec model
     // ------------------------------------------------------------------
 
+    /// Integrators call the verifier through ILeanSphincsLayered.
+    function testInterfaceMatchesVerifier() public view {
+        assertEq(ILeanSphincsLayered.verify.selector, LeanSphincsLayeredAsm.verify.selector);
+        Vector memory v = _vectors()[0];
+        assertTrue(ILeanSphincsLayered(address(verifier)).verify(v.pkSeed, v.pkRoot, v.message, v.sig));
+    }
+
+    /// The verifier and Spec.verify give the same verdict on every fixture vector, and on each with a byte
+    /// flipped or the key's root changed.
+    function testSpecVerifyAgreesOnVectors() public {
+        SpecVerifier spec = new SpecVerifier();
+        Vector[] memory vs = _vectors();
+        for (uint256 i = 0; i < vs.length; i++) {
+            Vector memory v = vs[i];
+            assertTrue(spec.verify(v.pkSeed, v.pkRoot, v.message, v.sig), v.label);
+            assertTrue(_verify(v, v.sig), v.label);
+            bytes32 wrongRoot = v.pkRoot ^ bytes32(uint256(1) << 128);
+            assertFalse(spec.verify(v.pkSeed, wrongRoot, v.message, v.sig), v.label);
+            assertFalse(verifier.verify(v.pkSeed, wrongRoot, v.message, v.sig), v.label);
+        }
+    }
+
+    /// Differential: the verifier and Spec.verify agree on arbitrary tampering of a valid signature
+    /// (verdict), and on arbitrary lengths and key words (verdict, or the same revert data).
+    /// forge-config: default.fuzz.runs = 256
+    function testFuzz_VerifierEqualsSpecVerify(uint256 vecSel, uint256 at, uint8 delta, uint256 len, uint256 low, uint8 mode)
+        public
+    {
+        SpecVerifier spec = new SpecVerifier();
+        string memory json = vm.readFile(FIXTURE);
+        Vector memory v = _vector(json, vecSel % _count(json));
+        bytes memory sig = _flipped(v.sig, bound(at, 0, SIG_LEN - 1), uint8(bound(delta, 1, 255)));
+        bytes32 pkSeed = v.pkSeed;
+        bytes32 pkRoot = v.pkRoot;
+        if (mode % 4 == 1) sig = new bytes(bound(len, 0, 2 * SIG_LEN)); // usually the wrong length
+        if (mode % 4 == 2) pkSeed |= bytes32(uint256(uint128(low)));
+        if (mode % 4 == 3) pkRoot |= bytes32(uint256(uint128(low)));
+        bytes memory cd = abi.encodeCall(LeanSphincsLayeredAsm.verify, (pkSeed, pkRoot, v.message, sig));
+        (bool okA, bytes memory retA) = address(verifier).staticcall(cd);
+        (bool okS, bytes memory retS) = address(spec).staticcall(cd);
+        assertEq(okA, okS, "both revert or neither");
+        assertEq(retA, retS, "same verdict / same revert data");
+    }
+
     /// The verifier equals the spec model on arbitrary single-byte tampering, judged under the root the
     /// model computes for the tampered signature: true iff all three encodings are admissible. A top-layer
     /// chain value or path flip keeps every codeword, so both sides accept and the top layer is compared;
@@ -726,7 +757,7 @@ contract LeanSphincsLayeredTest is Test {
         string memory json = vm.readFile(FIXTURE);
         Vector memory v = _vector(json, vecSel % _count(json));
         bytes memory sig = _flipped(v.sig, bound(at, 0, SIG_LEN - 1), uint8(bound(delta, 1, 255)));
-        (bytes32 root, uint256[3] memory sums) = _modelRoot(v.pkSeed, v.message, sig);
+        (bytes32 root, uint256[3] memory sums) = Spec.rootOf(v.pkSeed, v.message, sig);
         bool admissible = sums[0] == T && sums[1] == T && sums[2] == T;
         assertEq(verifier.verify(v.pkSeed, root, v.message, sig), admissible, "verifier != spec model");
     }
@@ -747,18 +778,18 @@ contract LeanSphincsLayeredTest is Test {
         bytes16 p = bytes16(pkSeed);
         bytes memory sig = _randomSig(bodySeed);
 
-        (bytes32 d0, bytes32 d1) = _digests(p, m, _n(sig, 0));
-        uint256 idx = _idx(d0, d1);
-        bytes memory msg = _modelForsKey(p, d0, d1, idx, sig);
+        (bytes32 d0, bytes32 d1) = Spec.digests(p, m, Spec.n16(sig, 0));
+        uint256 idx = Spec.digestIndex(d0, d1);
+        bytes memory msg = Spec.forsKey(p, d0, d1, idx, sig);
         for (uint256 layer = 0; layer < 3; layer++) {
-            (uint256 tree, uint256 leaf) = _otsKey(layer, idx);
-            _setCounter(sig, layer, _grindCounter(p, _adr(4, 0, layer, tree, 0, leaf), msg));
-            ModelLayer memory r = _modelLayer(p, layer, idx, msg, sig);
+            (uint256 tree, uint256 leaf) = Spec.otsKey(layer, idx);
+            _setCounter(sig, layer, _grindCounter(p, Spec.adr(4, 0, layer, tree, 0, leaf), msg));
+            Spec.Layer memory r = Spec.layerRoot(p, layer, idx, msg, sig);
             assertEq(r.sum, T, "model: the ground counter is admissible");
             msg = abi.encodePacked(r.root);
         }
         bytes32 root = bytes32(bytes16(msg));
-        (bytes32 root2,) = _modelRoot(pkSeed, m, sig);
+        (bytes32 root2,) = Spec.rootOf(pkSeed, m, sig);
         assertEq(root2, root, "model root");
 
         _assertAcceptsWithinGas(pkSeed, root, m, sig, "random digest");
@@ -769,7 +800,7 @@ contract LeanSphincsLayeredTest is Test {
     function testSpecModelAddressEncoding() public pure {
         // lo 0x89abcdef, hi 0x123456, type 17, step 5, layer 2, tree 0x01020304.
         bytes16 expected = hex"efcdab89563412b10204030201000000";
-        assertEq(_adr(17, 5, 2, 0x01020304, 0x123456, 0x89abcdef), expected);
+        assertEq(Spec.adr(17, 5, 2, 0x01020304, 0x123456, 0x89abcdef), expected);
     }
 
     // ------------------------------------------------------------------
@@ -949,20 +980,6 @@ contract LeanSphincsLayeredTest is Test {
         return keccak256(bytes(a)) == keccak256(bytes(b));
     }
 
-    /// 16 bytes of `b` at `off`.
-    function _n(bytes memory b, uint256 off) internal pure returns (bytes16 w) {
-        assembly ("memory-safe") {
-            w := and(mload(add(add(b, 0x20), off)), not(sub(shl(128, 1), 1)))
-        }
-    }
-
-    function _leBytes(uint256 x, uint256 len) internal pure returns (bytes memory b) {
-        b = new bytes(len);
-        for (uint256 j = 0; j < len; j++) {
-            b[j] = bytes1(uint8(x >> (8 * j)));
-        }
-    }
-
     /// SIG_LEN bytes, word j/32 = keccak256(abi.encode(seed, j)).
     function _randomSig(bytes32 seed) internal pure returns (bytes memory sig) {
         sig = new bytes(SIG_LEN);
@@ -1006,148 +1023,11 @@ contract LeanSphincsLayeredTest is Test {
         }
         require(found, "no admissible counter below 2^32");
     }
+}
 
-    // ------------------------------------------------------------------
-    // Spec model: verification in plain, byte-oriented Solidity, following EthLib's Lean definitions
-    // (named below), independent of the Yul verifier's word packing. It returns the root a signature
-    // folds to and each layer's codeword sum, WITHOUT the target-sum check, so the tests above can build
-    // inputs on which only that check decides. testLeanKnownAnswer ties it to the Lean values.
-    // ------------------------------------------------------------------
-
-    /// Address.lean encodeAddress: LE32(lo) ‖ LE24(hi) ‖ (type + 32 step) ‖ layer ‖ LE32(tree) ‖ 0^3.
-    function _adr(uint256 t, uint256 step, uint256 layer, uint256 tree, uint256 hi, uint256 lo)
-        internal
-        pure
-        returns (bytes16)
-    {
-        require(t < 32 && step < 8 && layer < 256 && tree < 2 ** 32 && hi < 2 ** 24 && lo < 2 ** 32, "field range");
-        return bytes16(
-            abi.encodePacked(_leBytes(lo, 4), _leBytes(hi, 3), uint8(t + 32 * step), uint8(layer), _leBytes(tree, 4), bytes3(0))
-        );
-    }
-
-    /// TweakableHash.lean th: H_0(P ‖ A ‖ M).
-    function _th(bytes16 p, bytes16 a, bytes memory payload) internal pure returns (bytes16) {
-        return bytes16(keccak256(abi.encodePacked(p, a, payload)));
-    }
-
-    /// Digest.lean messageDigest: D_c = H(P ‖ A_msg(c) ‖ m ‖ R), c = 0, 1; A_msg(c) = type 12, hi = c.
-    function _digests(bytes16 p, bytes32 m, bytes16 rho) internal pure returns (bytes32 d0, bytes32 d1) {
-        d0 = keccak256(abi.encodePacked(p, _adr(12, 0, 0, 0, 0, 0), m, rho));
-        d1 = keccak256(abi.encodePacked(p, _adr(12, 0, 0, 0, 1, 0), m, rho));
-    }
-
-    /// Bits [start, start + len) of D_0 ‖ D_1 read as one 512-bit little-endian number, bit by bit.
-    function _digestBits(bytes32 d0, bytes32 d1, uint256 start, uint256 len) internal pure returns (uint256 v) {
-        for (uint256 t = 0; t < len; t++) {
-            uint256 b = start + t;
-            bytes32 w = b < 256 ? d0 : d1;
-            v |= ((uint256(uint8(w[(b / 8) % 32])) >> (b % 8)) & 1) << t;
-        }
-    }
-
-    /// digestIndex: the low h = 26 bits.
-    function _idx(bytes32 d0, bytes32 d1) internal pure returns (uint256) {
-        return _digestBits(d0, d1, 0, H);
-    }
-
-    /// digestLeaves: bits 26 + 10κ .. 35 + 10κ.
-    function _forsLeaf(bytes32 d0, bytes32 d1, uint256 kappa) internal pure returns (uint256) {
-        return _digestBits(d0, d1, H + A * kappa, A);
-    }
-
-    /// Types.lean OtsKey.ofIndex.
-    function _otsKey(uint256 layer, uint256 idx) internal pure returns (uint256 tree, uint256 leaf) {
-        uint256 below = layer == 0 ? 0 : layer == 1 ? 8 : 16;
-        uint256 height = _layerHeight(layer);
-        tree = idx >> (below + height);
-        leaf = (idx >> below) % 2 ** height;
-    }
-
-    /// Fors.lean forsRecover / treeRecover, then forsKeyBytes: the two level-9 nodes of each tree, in the
-    /// order t_0[0] ‖ t_0[1] ‖ … ‖ t_23[1] (768 bytes).
-    function _modelForsKey(bytes16 p, bytes32 d0, bytes32 d1, uint256 idx, bytes memory sig)
-        internal
-        pure
-        returns (bytes memory key)
-    {
-        for (uint256 kappa = 0; kappa < K; kappa++) {
-            uint256 u = _forsLeaf(d0, d1, kappa);
-            uint256 off = OFF_FORS_SK + FORS_STRIDE * kappa;
-            // forsLeafHash: type 15, hi = κ + 64u, lo = idx.
-            bytes16 node = _th(p, _adr(15, 0, 0, 0, kappa + 64 * u, idx), abi.encodePacked(_n(sig, off)));
-            // Merkle.climb over levels 0..8: the parent of (level, j) is (level + 1, j / 2).
-            uint256 j = u;
-            for (uint256 level = 0; level < A - 1; level++) {
-                bytes16 sib = _n(sig, off + 16 + 16 * level);
-                bytes memory lr = j % 2 == 0 ? abi.encodePacked(node, sib) : abi.encodePacked(sib, node);
-                // forsNodeHash: type 17, hi = κ + 64·(level + 16·index).
-                node = _th(p, _adr(17, 0, 0, 0, kappa + 64 * ((level + 1) + 16 * (j / 2)), idx), lr);
-                j /= 2;
-            }
-            bytes16 p9 = _n(sig, off + 16 + 16 * (A - 1));
-            key = j % 2 == 0 ? abi.encodePacked(key, node, p9) : abi.encodePacked(key, p9, node);
-        }
-    }
-
-    struct ModelLayer {
-        uint256 x; // the 128-bit encoding, as a little-endian number (digit i = bits 2i, 2i+1)
-        uint256 sum;
-        bytes16 leaf;
-        bytes16 root;
-    }
-
-    /// Verify.lean layerRoot without the codeword? check: Ots.lean otsLeaf (encode, chains, leaf), then
-    /// Tree.lean fold, at OtsKey.ofIndex(layer, idx).
-    function _modelLayer(bytes16 p, uint256 layer, uint256 idx, bytes memory msg, bytes memory sig)
-        internal
-        pure
-        returns (ModelLayer memory r)
-    {
-        (uint256 tree, uint256 leaf) = _otsKey(layer, idx);
-        uint256 off = _layerOff(layer);
-        bytes16 enc = _th(p, _adr(4, 0, layer, tree, 0, leaf), abi.encodePacked(msg, _leBytes(_counterAt(sig, layer), 4)));
-        for (uint256 j = 0; j < 16; j++) {
-            r.x |= uint256(uint8(enc[j])) << (8 * j);
-        }
-        bytes memory ends;
-        for (uint256 i = 0; i < 64; i++) {
-            uint256 xi = (r.x >> (2 * i)) & 3;
-            r.sum += xi;
-            bytes16 val = _n(sig, off + 4 + 16 * i);
-            for (uint256 mu = xi; mu < 3; mu++) {
-                // addrChain: type 1, step mu, hi = i, lo = leaf.
-                val = _th(p, _adr(1, mu, layer, tree, i, leaf), abi.encodePacked(val));
-            }
-            ends = abi.encodePacked(ends, val);
-        }
-        r.leaf = _th(p, _adr(2, 0, layer, tree, 0, leaf), ends);
-        bytes16 cur = r.leaf;
-        uint256 jj = leaf;
-        for (uint256 level = 0; level < _layerHeight(layer); level++) {
-            bytes16 sib = _n(sig, off + 1028 + 16 * level);
-            bytes memory lr = jj % 2 == 0 ? abi.encodePacked(cur, sib) : abi.encodePacked(sib, cur);
-            // addrNode: type 3, hi = level + 1, lo = j / 2.
-            cur = _th(p, _adr(3, 0, layer, tree, level + 1, jj / 2), lr);
-            jj /= 2;
-        }
-        r.root = cur;
-    }
-
-    function _modelRoot(bytes32 pkSeed, bytes32 m, bytes memory sig)
-        internal
-        pure
-        returns (bytes32 root, uint256[3] memory sums)
-    {
-        bytes16 p = bytes16(pkSeed); // pkSeed = P ‖ 0^16
-        (bytes32 d0, bytes32 d1) = _digests(p, m, _n(sig, 0));
-        uint256 idx = _idx(d0, d1);
-        bytes memory msg = _modelForsKey(p, d0, d1, idx, sig);
-        for (uint256 layer = 0; layer < 3; layer++) {
-            ModelLayer memory r = _modelLayer(p, layer, idx, msg, sig);
-            sums[layer] = r.sum;
-            msg = abi.encodePacked(r.root);
-        }
-        root = bytes32(bytes16(msg));
+/// @dev Spec.verify behind the verifier's ABI, for differential calls.
+contract SpecVerifier {
+    function verify(bytes32 pkSeed, bytes32 pkRoot, bytes32 message, bytes calldata sig) external pure returns (bool) {
+        return Spec.verify(pkSeed, pkRoot, message, sig);
     }
 }

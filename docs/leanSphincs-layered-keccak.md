@@ -144,8 +144,8 @@ Work:
 Gas (Forge; forge 1.5.1, solc 0.8.33, via-IR): **81,958–82,289** in its own call frame over the EthLib and fixture
 signatures. Any admissible signature costs **80,395–83,482**, because the gas depends only on the WOTS step counts.
 That range comes from a zero-residual fit of the per-chain costs over 381 random-digest signatures, extremised over
-every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 83,700. Through `SphincsAccount` (ECDSA +
-leanSphincs-layered), `validateUserOp` costs about 90.6 K.
+every step-count split. `test/LeanSphincsLayeredTest.t.sol` gates it at 83,700. Through an ERC-4337 hybrid account (ECDSA +
+leanSphincs-layered, the `SphincsAccount` this repo used to carry), `validateUserOp` cost about 90.6 K.
 
 **On chain.** On the ethrex privacy testnet (chain 8141), a full EIP-8141 frame transaction used **516,906 gas**:
 a VERIFY frame of 90,385 (the verifier plus the frame module) and a SENDER frame transferring 0.00001 ETH
@@ -156,8 +156,8 @@ below the floor. A cheaper verifier would not make this transaction cheaper.
 **Gas estimation.** Rejections are cheaper than acceptance: about 38 K when the bottom layer's counter is
 inadmissible, which is the case for any random or all-zero dummy signature, and about 67 K when only the top
 layer's is. A wallet that estimates `verificationGasLimit` with a dummy signature therefore underestimates by about
-44 K. The verifier then runs out of gas inside the account's staticcall, and `SphincsAccount` reports that as
-`SIG_VALIDATION_FAILED` (AA24), not as out of gas. So budget at least 84 K for the verifier, or estimate with a dummy
+44 K. The verifier then runs out of gas inside the account's staticcall, which an account that maps a failed
+staticcall to `SIG_VALIDATION_FAILED` reports as AA24, not as out of gas. So budget at least 84 K for the verifier, or estimate with a dummy
 whose three counters are admissible. `verify` is `pure`, so simulation and inclusion always agree.
 
 The Yul is derived from `LeanSphincsAsm.sol` (the one-tree leanSphincs verifier, since removed from the repo): the same hash window, MASKING, L/R placement and chain dispatch, all
@@ -201,7 +201,15 @@ with one key.** Nothing counts signatures, so the caller must.
   - malformed input, dirty ABI padding and non-canonical ABI offsets;
   - the gas ceiling;
   - a fresh FFI signature.
-- `test/SphincsAccountLeanSphincsLayeredTest.t.sol` runs the 4337 account path.
+- `spec/LeanSphincsLayeredSpec.sol` is that spec model as a library: a plain transcription of the Lean
+  definitions, with a full `verify`. The tests check the verifier against it differentially: the same verdict on
+  every vector and on fuzzed tampering, and the same revert data on fuzzed lengths and key words.
+- `test/LeanSphincsLayeredKernels.t.sol` proves, for all inputs with halmos (SMT), that the verifier's
+  word-packing kernels compute what the spec computes: the SWAR digit sum, the chain step counts, every address
+  (chain, leaf, node, message, FORS leaf, all nine FORS node levels, each layer's encoding and tree word), and
+  the FORS leaf indices from the byte-reversed digest. A guard test fails if any proved snippet no longer
+  appears verbatim in the verifier. Memory placement and the hash-call sequence are not proved; the
+  vectors, the differential tests and the mutation testing cover them.
 
 ## 10. Review
 
@@ -214,7 +222,7 @@ with one key.** Nothing counts signatures, so the caller must.
   trees 0..5, 22 and 23; zero and all-ones P and messages. Every single-byte signature flip and every key or message
   bit flip rejects. The reviewer found no divergence, and every memory and calldata claim in the source checked out.
 - **Independent adversarial review** (November 2026). It found nothing exploitable in the verifier or in its use by
-  `SphincsAccount`, covering non-canonical, unaligned and junk-padded ABI offsets, memory aliasing, control flow and
+  the ERC-4337 account the repo then carried, covering non-canonical, unaligned and junk-padded ABI offsets, memory aliasing, control flow and
   layer mixing. It found four gaps in the tests, each of which would have let a plausible regression through: the
   root was compared at 2 of its 128 bits, below-T was tested only far from T, the zero root was never paired with
   an inadmissible top layer, and every call used the canonical ABI encoding. Those four are now tested, and their

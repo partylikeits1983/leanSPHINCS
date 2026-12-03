@@ -1,8 +1,8 @@
 name: CI
 
 # leanSphincs-layered (EthLib's leanSPHINCS): the Python reference signer against EthLib's own vectors and
-# the Lean known answer, the vendored and generated fixtures, the frame-transaction fixture, and every
-# Forge suite (verifier, ERC-4337 account, EIP-8141 frame account and module).
+# the Lean known answer, the vendored and generated fixtures, the Forge suites (conformance, differential
+# against the spec, gas ceiling, the kernels' source guard) and the halmos proofs of the kernels.
 
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python deps
-        run: pip install pycryptodome eth-abi
+        run: pip install pycryptodome eth-abi halmos
       - name: Python reference vs EthLib (key_gen, sign, verify vectors and the Lean known answer, byte for byte)
         run: python3 script/leansphincs_layered_signer.py ethlib-check test/fixtures/leansphincs-layered-ethlib.json
       - name: Vendored EthLib fixture is what EthLib's files at the pinned commit give
@@ -34,12 +34,11 @@ jobs:
           python3 -I script/ethlib_sphincs_fixture.py "$d" --check
       - name: KAT fixture is what the reference signer produces
         run: python3 script/make_leansphincs_layered_kat.py --check
-      - name: Frame-transaction fixture is what the reference signer produces
-        run: |
-          python3 test/py/gen_frame_fixture.py "$RUNNER_TEMP/frame.json"
-          python3 -c "import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); sys.exit(a!=b)" \
-            "$RUNNER_TEMP/frame.json" test/fixtures/frame8141_two_accounts.json
       - name: forge build
         run: forge build
       - name: forge test
         run: forge test -vv
+      - name: halmos (the kernel proofs; a loop-bound warning means a path was not explored, so it fails the job)
+        run: |
+          halmos --match-contract LeanSphincsLayeredKernels 2>&1 | tee halmos.log
+          ! grep -q "loop unrolling bound" halmos.log

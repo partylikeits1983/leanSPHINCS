@@ -2,30 +2,24 @@
 src = "src"
 out = "out"
 libs = ["lib"]
+solc = "0.8.33"
 via_ir = true
 optimizer = true
 optimizer_runs = 200
+# No metadata hash: the bytecode (and the CREATE2 address of script/Deploy.s.sol) depends only on the code.
+bytecode_hash = "none"
+cbor_metadata = false
 ffi = true
-# Read-only access for the JSON fixtures under test/fixtures (the KAT, EthLib's vendored vectors and the
-# EIP-8141 frame fixture), and for build artifacts, so the frame-account tests can load the compiled Yul
-# module (vm.getCode cannot resolve Yul artifacts: they carry no ABI).
+# Read-only access for the JSON fixtures under test/fixtures (the KAT and EthLib's vendored vectors), and
+# for the verifier's source, which test/LeanSphincsLayeredKernels.t.sol checks its proved kernels against.
 fs_permissions = [
     { access = "read", path = "./test/fixtures" },
-    { access = "read", path = "./out" },
+    { access = "read", path = "./src" },
 ]
 
 remappings = [
-    "account-abstraction/=lib/account-abstraction/contracts/",
-    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
     "forge-std/=lib/forge-std/src/",
 ]
-
-# src/SphincsFrameVerify.yul is a standalone Yul object: it needs `verbatim` for the EIP-8141 opcodes
-# (TXPARAM/FRAMEPARAM/SIGPARAM/APPROVE), which Solidity inline assembly cannot express. forge lint parses
-# every source as Solidity and dies on the `object "..."` header, so lint is off during build. Lint
-# manually by naming Solidity paths, e.g. `forge lint $(git ls-files 'src/*.sol' 'test/*.sol')`.
-[lint]
-lint_on_build = false
 
 [rpc_endpoints]
 sepolia = "${SEPOLIA_RPC_URL}"
