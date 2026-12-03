@@ -4,7 +4,7 @@
 pragma solidity ^0.8.28;
 
 import "forge-std/Test.sol";
-import "../src/keccak/LeanSphincs-LayeredAsm.sol";
+import "../src/LeanSphincsLayeredAsm.sol";
 
 /// @notice Tests for the leanSPHINCS layered (2^30) keccak256 verifier. The normative spec is EthLib's
 ///         Lean module EthLib/Cryptography/Sphincs/ (ethereum/EthLib PR #152 at aa99d5f); the summary is

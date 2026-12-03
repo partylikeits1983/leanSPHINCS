@@ -2,9 +2,9 @@
 pragma solidity ^0.8.28;
 
 import "forge-std/Test.sol";
-import "../src/keccak/SPHINCs-C13Asm.sol";
+import "../src/LeanSphincsLayeredAsm.sol";
 import "../src/SphincsFrameAccount.sol";
-import {CalldataRecorder} from "./SphincsFrameAccountC13Test.t.sol";
+import {CalldataRecorder} from "./SphincsFrameAccountTest.t.sol";
 
 /// @notice Runs the REAL deployed SphincsFrameVerify module under the CURRENT EIP-8141 text
 ///         (ethereum/EIPs master af3a7802c8ea) for concrete frame transactions.
@@ -16,7 +16,7 @@ import {CalldataRecorder} from "./SphincsFrameAccountC13Test.t.sol";
 ///         test/py/gen_frame_fixture.py). Everything else is real: the account builds the
 ///         module input from the frame's data (captured by swapping a recorder in at the
 ///         module address), and the module's STATICCALL is answered by the real
-///         SphincsC13Asm (phase 1 captures the verifier calldata, phase 2 replays with the
+///         LeanSphincsLayeredAsm (phase 1 captures the verifier calldata, phase 2 replays with the
 ///         verifier's answer).
 ///
 ///         Regression tests for:
@@ -74,7 +74,7 @@ contract SphincsFrameModuleEmuTest is Test {
         (A, seedA, rootA, B, seedB, rootB, verifierAddr) =
             abi.decode(_emu(a), (address, bytes32, bytes32, address, bytes32, bytes32, address));
 
-        deployCodeTo("SPHINCs-C13Asm.sol:SphincsC13Asm", verifierAddr);
+        deployCodeTo("LeanSphincsLayeredAsm.sol:LeanSphincsLayeredAsm", verifierAddr);
         bytes memory init = vm.parseJsonBytes(vm.readFile("out/SphincsFrameVerify.yul/SphincsFrameVerify.json"), ".bytecode.object");
         address m;
         assembly {
@@ -145,7 +145,7 @@ contract SphincsFrameModuleEmuTest is Test {
     // ───────────────────────────── tests ─────────────────────────────
 
     function test_FixtureWitnessesAreValid() public {
-        SphincsC13Asm v = SphincsC13Asm(verifierAddr);
+        LeanSphincsLayeredAsm v = LeanSphincsLayeredAsm(verifierAddr);
         bytes32 d = _sigHash("sponsored");
         bytes memory wA = _witness("sponsored", 0);
         bytes memory wB = _witness("sponsored", 1);

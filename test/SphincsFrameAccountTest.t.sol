@@ -4,10 +4,10 @@
 pragma solidity ^0.8.28;
 
 import "forge-std/Test.sol";
-import "../src/keccak/SPHINCs-C13Asm.sol";
+import "../src/LeanSphincsLayeredAsm.sol";
 import "../src/SphincsFrameAccount.sol";
 
-/// @notice Integration test: SphincsFrameAccount + C13 verifier. Covers three
+/// @notice Integration test: SphincsFrameAccount + the leanSphincs-layered verifier. Covers three
 ///         things:
 ///           1. the legacy `verifyAndApprove` demo path — its APPROVE assembly is
 ///              still a placeholder, so it returns normally on a standard EVM once
@@ -16,13 +16,16 @@ import "../src/SphincsFrameAccount.sol";
 ///           3. the EIP-8141-conformant `verifyFrameAndApprove`, whose Yul module
 ///              cannot run on a pre-8141 EVM — asserted by bytecode inspection
 ///              plus an undefined-opcode halt.
-contract SphincsFrameAccountC13Test is Test {
-    SphincsC13Asm verifier;
+contract SphincsFrameAccountTest is Test {
+    string constant KAT = "test/fixtures/leansphincs-layered-keccak-kat.json";
+    uint256 constant SIG_LEN = 7740;
+
+    LeanSphincsLayeredAsm verifier;
     address frameOwner;
     address frameModule;
 
     function setUp() public {
-        verifier = new SphincsC13Asm();
+        verifier = new LeanSphincsLayeredAsm();
         frameOwner = address(0xBEEF);
         frameModule = _deployFrameModule();
     }
@@ -45,16 +48,13 @@ contract SphincsFrameAccountC13Test is Test {
         return new SphincsFrameAccount(pkSeed, pkRoot, address(verifier), frameOwner, frameModule);
     }
 
-    function testFrameVerifyAndApproveAcceptsRealC13SignatureFFI() public {
-        bytes32 message = 0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef;
-
-        string[] memory inputs = new string[](4);
-        inputs[0] = "python3";
-        inputs[1] = "script/signer.py";
-        inputs[2] = "c13";
-        inputs[3] = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
-        bytes memory result = vm.ffi(inputs);
-        (bytes32 pkSeed, bytes32 pkRoot, bytes memory sig) = abi.decode(result, (bytes32, bytes32, bytes));
+    function testFrameVerifyAndApproveAcceptsKatSignature() public {
+        string memory json = vm.readFile(KAT);
+        bytes32 pkSeed = vm.parseJsonBytes32(json, ".vectors[0].pkSeed");
+        bytes32 pkRoot = vm.parseJsonBytes32(json, ".vectors[0].pkRoot");
+        bytes32 message = vm.parseJsonBytes32(json, ".vectors[0].message");
+        bytes memory sig = vm.parseJsonBytes(json, ".vectors[0].sig");
+        assertEq(sig.length, SIG_LEN, "fixture signature length");
 
         SphincsFrameAccount frame = _newFrame(pkSeed, pkRoot);
 
@@ -63,7 +63,7 @@ contract SphincsFrameAccountC13Test is Test {
         assertEq(frame.pkRoot(), pkRoot, "pkRoot stored");
         assertEq(frame.owner(), frameOwner, "owner stored");
 
-        // verifyAndApprove must not revert on a valid C13 sig.
+        // verifyAndApprove must not revert on a valid signature.
         frame.verifyAndApprove(message, sig, 1);
     }
 
@@ -74,10 +74,9 @@ contract SphincsFrameAccountC13Test is Test {
         bytes32 pkRoot = bytes32(uint256(2) << 128);
         SphincsFrameAccount frame = _newFrame(pkSeed, pkRoot);
 
-        // 3688 zero bytes: correct length, but the FORS+C forced-zero / WOTS+C
-        // target-sum / root checks all fail. The verifier now RETURNS false for
-        // these (review C13-evm-f2), so the frame's descriptive require fires.
-        bytes memory zeroSig = new bytes(3688);
+        // 7,740 zero bytes: correct length, but the WOTS+C target-sum check fails. The
+        // verifier RETURNS false for it, so the frame's descriptive require fires.
+        bytes memory zeroSig = new bytes(SIG_LEN);
         bytes32 message = bytes32(uint256(0xdead));
         vm.expectRevert(bytes("invalid SPHINCS+ signature"));
         frame.verifyAndApprove(message, zeroSig, 1);

@@ -2,7 +2,7 @@
 
 leanSphincs-layered is **leanSPHINCS as EthLib specifies it**: Keccak-256, FORS, and a layered key for 2³⁰
 signatures, the "layered 10+8+8, FORS 24×10" set of [sphincs.art](https://sphincs.art) at lifetime 2³⁰. The
-on-chain verifier is `src/keccak/LeanSphincs-LayeredAsm.sol` (contract `LeanSphincsLayeredAsm`).
+on-chain verifier is `src/LeanSphincsLayeredAsm.sol` (contract `LeanSphincsLayeredAsm`).
 
 **The normative spec is EthLib's Lean module** `EthLib/Cryptography/Sphincs/`
 ([ethereum/EthLib PR #152](https://github.com/ethereum/EthLib/pull/152), head
@@ -12,11 +12,10 @@ and its Lean model `formal/sphincs/FORS/Scheme.lean` (`Params.layered 26 3 8 24 
 `1538d0a`. Where this document and the Lean module disagree, the Lean module wins. This document summarizes it for
 reviewers of the verifier; each section names the Lean definitions it restates.
 
-It is **not a re-parameterization** of leanSphincs, leanSphincs-s or leanSphincs-f (docs/leanSphincs-*.md). Those
-three follow the upstream crate's older `keccak` branch: one XMSS layer, a different address layout and different
-type codes. leanSphincs-layered shares their shape: a 16-byte tweakable hash with no FORS key hash, where the WOTS+C
-encoding absorbs the FORS tops. Every byte-level convention below is EthLib's. A seed must never be reused across
-variants.
+It is **not a re-parameterization** of the single-layer leanSphincs variants this repo used to carry (removed; see
+git history before the `leansphincs-layered-only` cleanup). Those followed the upstream crate's older `keccak` branch:
+one XMSS layer, a different address layout and different type codes. Every byte-level convention below is EthLib's.
+A seed must never be reused across schemes.
 
 ## 1. Parameters (`Constants.lean`)
 
@@ -161,7 +160,7 @@ layer's is. A wallet that estimates `verificationGasLimit` with a dummy signatur
 `SIG_VALIDATION_FAILED` (AA24), not as out of gas. So budget at least 84 K for the verifier, or estimate with a dummy
 whose three counters are admissible. `verify` is `pure`, so simulation and inclusion always agree.
 
-The Yul is derived from `LeanSphincsAsm.sol`: the same hash window, MASKING, L/R placement and chain dispatch, all
+The Yul is derived from `LeanSphincsAsm.sol` (the one-tree leanSphincs verifier, since removed from the repo): the same hash window, MASKING, L/R placement and chain dispatch, all
 documented in the source. The new parts are the address's layer and tree bytes, which live in memory at 0x20..0x27
 and 0x80..0x87 and are written once per layer. Also new are the FORS position encoding, the digest's bit layout and
 a `layerRoot` function run once per layer.
@@ -179,7 +178,7 @@ searches, about half a million calls. Each search tries about 2^13.8 ≈ 14,700 
 EthLib `code_probability`). In Python on one host core, keygen takes about 0.9 s and a signature about 1 s with the top tree
 cached. The CLI's `sign` takes about 2.5 s, because it rebuilds the top tree and self-verifies.
 
-There are no tiered key files or Rust CLI, unlike the other leanSphincs variants. **Never sign more than 2³⁰ messages
+There are no tiered key files and no Rust CLI. **Never sign more than 2³⁰ messages
 with one key.** Nothing counts signatures, so the caller must.
 
 ## 9. Test vectors and tests

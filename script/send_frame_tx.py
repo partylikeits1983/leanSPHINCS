@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send an EIP-8141 frame transaction (type 0x06) from a SphincsFrameAccount (leanSphincs variants or C13).
+"""Send an EIP-8141 frame transaction (type 0x06) from a SphincsFrameAccount over leanSphincs-layered.
 
 Two frames, the shape the frame module expects:
   frame[0] = VERIFY (mode 1), target = account, flags = 0x03 (APPROVE execution + payment),
@@ -12,10 +12,8 @@ Two frames, the shape the frame module expects:
 The witness is the ARBITRARY entry's bytes. Its msg is empty, so the entry is elided from the sig
 hash, and the signature can only be made after the hash is known: build, hash, sign, insert.
 
-Signing uses the variant's tiered signer and a key file (`lsk` / `lssk` / `lsfk sign-key`), which
-verifies every signature before printing it. For leanSphincs-layered the signer is the Python reference,
-`script/leansphincs_layered_signer.py sign-key` with an LS-LYKEY key file from its `keygen-file` (needs
-pycryptodome on the python3 that PATH resolves). The transaction is dry-run with
+Signing uses the Python reference signer, `script/leansphincs_layered_signer.py sign-key`, with an
+LS-LYKEY key file from its `keygen-file` (needs pycryptodome on the python3 that PATH resolves). The transaction is dry-run with
 ethrex_simulateFrameTransaction first and sent only if that succeeds.
 
 Wire format: the ethrex hegota-testnet encoder (lambdaclass/ethrex, scripts/hegota-testnet/frametx.py,
@@ -28,7 +26,7 @@ The copy below is checked against that file's golden vector on every run.
 
 DRY_RUN=1 stops after the simulation.
 
-Usage: send_frame_tx_leansphincs.py <rpc> <account> <signer_bin> <key_file> <recipient> <amount_wei>
+Usage: send_frame_tx.py <rpc> <account> <key_file> <recipient> <amount_wei>
 """
 import json
 import os
@@ -142,16 +140,13 @@ def rpc(url, method, params):
     return r["result"]
 
 
-def sign_hash(signer_bin, key_file, digest: bytes) -> bytes:
-    """The signature over `digest`. leanSphincs: `<signer> sign-key <key file>` (ABI: pkSeed, pkRoot, bytes sig).
-    C13 (a `.json` key file from `signer-c13 keygen`): `signer-c13 sign-with <seed> <sk_seed> <root>` (raw hex)."""
-    if key_file.endswith(".json"):
-        k = json.load(open(key_file))
-        out = subprocess.run([signer_bin, "sign-with", k["seed"], k["sk_seed"], k["root"], "0x" + digest.hex()],
-                             check=True, capture_output=True, text=True).stdout.strip()
-        return bytes.fromhex(out.removeprefix("0x"))
-    out = subprocess.run([signer_bin, "sign-key", key_file, "0x" + digest.hex()], check=True, capture_output=True,
-                         text=True).stdout.strip()
+SIGNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "leansphincs_layered_signer.py")
+
+
+def sign_hash(key_file, digest: bytes) -> bytes:
+    """The signature over `digest`: `leansphincs_layered_signer.py sign-key <key file>` (ABI: pkSeed, pkRoot, bytes sig)."""
+    out = subprocess.run([sys.executable, SIGNER, "sign-key", key_file, "0x" + digest.hex()], check=True,
+                         capture_output=True, text=True).stdout.strip()
     abi = bytes.fromhex(out.removeprefix("0x"))
     length = int.from_bytes(abi[96:128], "big")
     return abi[128:128 + length]
@@ -162,9 +157,9 @@ NEW_ACCOUNT_STATE_GAS = 120 * 1530  # EIP-8037: funding a new recipient, from th
 
 
 def main():
-    if len(sys.argv) != 7:
+    if len(sys.argv) != 6:
         sys.exit(__doc__.strip().splitlines()[-1])
-    url, account, signer_bin, key_file, recipient, amount = sys.argv[1:6] + [int(sys.argv[6])]
+    url, account, key_file, recipient, amount = sys.argv[1:5] + [int(sys.argv[5])]
     check_golden()
 
     chain_id = int(rpc(url, "eth_chainId", []), 16)
@@ -181,7 +176,7 @@ def main():
                  [FrameSig(FrameSig.ARBITRARY, b"", b"", b"")], max_priority, max_fee)
     digest = tx.sig_hash()
     t0 = time.time()
-    sig = sign_hash(signer_bin, key_file, digest)
+    sig = sign_hash(key_file, digest)
     tx.signatures = [FrameSig(FrameSig.ARBITRARY, b"", b"", sig)]
     assert tx.sig_hash() == digest, "the witness must not change the sig hash"
     raw = "0x" + tx.raw().hex()

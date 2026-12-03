@@ -23,7 +23,7 @@ Usage (the CLI the Forge FFI tests call; every hex argument may carry a 0x prefi
     leansphincs_layered_signer.py keygen-file <path>    writes a fresh key file (magic LS-LYKEY, then a seed
         from the OS CSPRNG; mode 0600, never overwrites) and prints its public key root ‖ P
     leansphincs_layered_signer.py sign-key <path> <msg32>   `sign` with the key file's seed, the interface
-        script/send_frame_tx_leansphincs.py calls (a key file whose name ends in .json is taken for C13 there)
+        script/send_frame_tx.py calls
     leansphincs_layered_signer.py verify <pk32> <msg32> <sig7740>   prints true / false
     leansphincs_layered_signer.py ethlib-check <fixture.json>
         checks every EthLib vector (key_gen, sign, verify) and the Lean known answer's

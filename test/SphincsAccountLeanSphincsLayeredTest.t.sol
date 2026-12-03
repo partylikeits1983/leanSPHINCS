@@ -4,7 +4,7 @@
 pragma solidity ^0.8.28;
 
 import "forge-std/Test.sol";
-import "../src/keccak/LeanSphincs-LayeredAsm.sol";
+import "../src/LeanSphincsLayeredAsm.sol";
 import "../src/SphincsAccount.sol";
 import "../src/SphincsAccountFactory.sol";
 import "account-abstraction/interfaces/IEntryPoint.sol";

@@ -27,7 +27,5 @@ licensing and authorship:
 
   - lib/forge-std, lib/openzeppelin-contracts, lib/account-abstraction
       vendored dependencies; see each directory's own LICENSE file.
-  - signers/sphincsplus-128-24, signers/jardin-keccak-128-24
-      forks of the SPHINCS+ reference implementation; see LICENSE.upstream.
-  - signers/slhvk-sha2-128-24
-      see that directory's LICENSE.
+  - test/fixtures/leansphincs-layered-ethlib.json
+      EthLib's test vectors (CC0-1.0).

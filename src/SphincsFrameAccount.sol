@@ -135,8 +135,7 @@ contract SphincsFrameAccount {
 
     /// @notice Verify SPHINCS+ signature and approve.
     ///         Called in a VERIFY frame with the signature as calldata.
-    /// @dev DEMO PATH, NOT REPLAY-SAFE — kept for `script/send_frame_tx_c13.py`
-    ///      and the existing tests, and because it is the shape the deployed
+    /// @dev DEMO PATH, NOT REPLAY-SAFE — kept for the existing tests, and because it is the shape the deployed
     ///      ethrex runtime uses. It trusts a caller-supplied `sigHash`, so a
     ///      witness is reusable for any transaction presenting the same digest;
     ///      the script compensates off-chain by binding the digest to
@@ -145,7 +144,7 @@ contract SphincsFrameAccount {
     ///      signature entry rather than in frame data, which this signature
     ///      cannot express. Use `verifyFrameAndApprove` on a frame-enabled chain.
     /// @param sigHash The transaction signature hash (passed by the frame)
-    /// @param sig The raw SPHINCS+ C6 signature (3352 bytes)
+    /// @param sig The raw leanSphincs-layered signature (7,740 bytes)
     /// @param scope Approval scope: 1=sender, 2=payment, 3=both
     function verifyAndApprove(bytes32 sigHash, bytes calldata sig, uint256 scope) external {
         // Verify SPHINCS+ signature via the external verifier.
@@ -160,9 +159,9 @@ contract SphincsFrameAccount {
                 sig
             )
         );
-        // Error-surface contract (review C13-evm-f2 / L-01): every live verifier
-        // RETURNS `false` for every soundness rejection — invalid Merkle root, FORS+C
-        // forced-zero violation, and WOTS+C target-sum violation — so those all
+        // Error-surface contract (review C13-evm-f2 / L-01): the verifier
+        // RETURNS `false` for every soundness rejection (a wrong root or a WOTS+C
+        // target-sum violation), so those all
         // land on the descriptive "invalid SPHINCS+ signature" path below. The
         // verifier only REVERTS on malformed *inputs* (wrong sig length /
         // non-canonical public key), for which "verify call failed" is correct.

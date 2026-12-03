@@ -55,9 +55,9 @@
 /// NOT RUNNABLE on a pre-8141 EVM: 0xaa / 0xb0 / 0xb3 / 0xb4 / 0xb5 are undefined
 /// opcodes today, so any execution past the delegatecall-only guard halts
 /// exceptionally. Verified by bytecode assertions in
-/// test/SphincsFrameAccountC13Test.t.sol, and run end to end under the current
+/// test/SphincsFrameAccountTest.t.sol, and run end to end under the current
 /// spec text by the mini-EVM in test/py/frame8141_emu.py
-/// (test/SphincsFrameModuleEmuTest.t.sol, real C13 verifier and witnesses).
+/// (test/SphincsFrameModuleEmuTest.t.sol, real leanSphincs-layered verifier and witnesses).
 object "SphincsFrameVerify" {
     code {
         datacopy(0, dataoffset("runtime"), datasize("runtime"))
