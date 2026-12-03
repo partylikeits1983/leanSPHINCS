@@ -8,6 +8,20 @@ keeps. It is cut down to the single layered verifier, with the WOTS chains and t
 gas per verify). It has the same scheme and the same verdicts on every signature, and it is checked against the
 original's vectors, the executable spec and the halmos kernel proofs.
 
+## Main stats
+
+| | |
+|---|---|
+| **signature size** | **7,740 bytes** (public key 32 B) |
+| **signing time** | **~1.4 s** per signature with the Python reference signer (stateless; Apple M4 Pro, Python 3.14) |
+| **verify gas, on chain** | **~73 K** of execution (72,732–73,016 measured; 71,220–74,307 for any valid signature) |
+| **standalone L1 verify transaction** | **~333 K gas**, set by the EIP-7623 calldata floor on the 7,908 B of calldata (measured on anvil, Osaka rules) |
+| **USD on L1** (ETH ≈ $1,580, 3 Dec 2026) | **~$0.26** at 0.5 gwei, **~$2.10** at 4 gwei for the standalone transaction; the verifier's own 73 K inside a larger transaction is **~$0.06** at 0.5 gwei |
+
+USD = gas × gas price × ETH price; both prices move, so recompute before relying on these. In a standalone transaction
+the calldata floor (333 K) is above calldata plus execution (146 K + 73 K), so the signature's size, not the
+verifier, sets the price.
+
 One contract: a stateless post-quantum signature verifier for **leanSPHINCS as
 [EthLib](https://github.com/ethereum/EthLib/pull/152) specifies it in Lean** (Keccak-256, hypertree 10+8+8, FORS
 24×10, WOTS+C). It runs in plain EVM code over the native `keccak256` opcode: no precompile, no hard fork. It is
