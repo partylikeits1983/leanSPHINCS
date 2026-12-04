@@ -139,9 +139,13 @@ contract LeanSphincsLayeredLibTest is Test {
     }
 
     /// The gas an integrator pays per verify, inline vs through the shared verifier. The verifier is cold
-    /// on the first call of this test's transaction and warm on the second.
-    function testLibSavesGas() public view {
+    /// on the first call of this test's transaction and warm on the second. That needs the calls to share
+    /// one transaction: forge 1.x runs each top-level call of a test as its own transaction by default
+    /// (`isolate = true`), where the verifier would be cold on both, so isolation is off for this test.
+    /// forge-config: default.isolate = false
+    function testLibSavesGas() public {
         V memory v = _v(0);
+        vm.cool(address(verifier));
         integrator.viaContract(address(verifier), v.pkSeed, v.pkRoot, v.message, v.sig);
         uint256 coldCall = vm.lastCallGas().gasTotalUsed;
         integrator.viaContract(address(verifier), v.pkSeed, v.pkRoot, v.message, v.sig);
